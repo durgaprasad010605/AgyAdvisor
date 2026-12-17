@@ -1,0 +1,89 @@
+@font-face {
+  font-family: Inter;
+  src: url('./fonts/Inter-Latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --background: #0b0d14;
+  --sidebar-bg: #10131c;
+  --surface: #151925;
+  --raised: #222838;
+  --accent: #6366f1;
+  --accent-hover: #4f46e5;
+  --link: #a5b4fc;
+  --accent-ink: #fff;
+  --intelligence: #a78bfa;
+  --academic: #2dd4bf;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --error: #f87171;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --quiet: #64748b;
+  --quiet-on-surface: color-mix(in srgb, var(--quiet) 87%, var(--text));
+  --border: #292d3b;
+  --control-border: #515b72;
+  --shadow: 0 4px 16px #0003;
+  --overlay: #05060bc9;
+  --shadow-float: 0 20px 64px #05060b94;
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-sm: 6px;
+  --radius: 14px;
+  --radius-lg: 14px;
+  --fast: 140ms;
+  --normal: 220ms;
+  --ease: cubic-bezier(.2,.7,.2,1);
+  --font: Inter, system-ui, sans-serif;
+  --body: .875rem;
+  --small: .8125rem;
+  --heading: clamp(1.65rem, 2.3vw, 2rem);
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --sidebar: 232px;
+  --rail: 72px;
+  --header: 64px;
+  --content: 1440px;
+  --z-header: 4;
+  --z-toast: 10;
+  --z-skip: 20;
+  --pale: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  --pale-amber: color-mix(in srgb, var(--warning) 13%, var(--surface));
+  --ai-tint: color-mix(in srgb, var(--intelligence) 14%, var(--surface));
+  --success-tint: color-mix(in srgb, var(--success) 13%, var(--surface));
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --background: #f5f7fb;
+  --sidebar-bg: #fff;
+  --surface: #fff;
+  --raised: #f1f5f9;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --link: #4338ca;
+  --accent-ink: #fff;
+  --intelligence: #7c3aed;
+  --academic: #0f766e;
+  --success: #0f766e;
+  --warning: #b45309;
+  --error: #dc2626;
+  --text: #0f172a;
+  --muted: #475569;
+  --quiet: #59677a;
+  --border: #e2e8f0;
+  --control-border: #8b9ab0;
+  --shadow: 0 4px 16px #2635520a;
+  --shadow-float: 0 20px 64px #26355235;
+  --overlay: #11182770;
+}
+
+/* Breakpoints are defined as CSS custom media conventions in app.css:
+   1140px compact grids, 950px stacked modules, 750px mobile shell, 530px single column. */

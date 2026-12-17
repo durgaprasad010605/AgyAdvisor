@@ -1,0 +1,19 @@
+# Local credential files at any depth
+.env
+.env.*
+!/.env.example
+
+# Dependencies, build output, and local review artifacts
+.cache/
+design-review*/
+node_modules/
+dist/
+target/
+coverage/
+*.log
+*.local
+.idea/
+.DS_Store
+.venv/
+__pycache__/
+.pytest_cache/
