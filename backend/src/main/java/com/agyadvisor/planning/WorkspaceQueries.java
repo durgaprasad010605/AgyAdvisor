@@ -54,6 +54,7 @@ class WorkspaceQueries {
         var events = Stream.concat(repo.list(EXAMINATIONS, user, ACTIVE + " ORDER BY id").stream().map(row -> event(row, zone, true)),
                 repo.list(CALENDAR_EVENTS, user, ACTIVE + " ORDER BY id").stream().map(row -> event(row, zone, false))).toList();
         var milestones = milestones(user);
+        sessions = LearningGraph.gate(subjects,milestones,sessions);
         var issues = issues(user, "ORDER BY created_at DESC, id DESC LIMIT 200");
         var skillTargets = new LinkedHashMap<String, String>();
         repo.list(STUDENT_SKILLS, user, ACTIVE + " AND target_proficiency IS NOT NULL")
@@ -108,20 +109,30 @@ class WorkspaceQueries {
                 instantText(row, "created_at"), instantText(row, "updated_at"));
     }
 
+    private String feedbackStatus(Map<String,Object> row) {
+        if(row.get("learning_feedback")!=null && "CANCELLED".equals(str(row,"status"))) {
+            var outcome=tree(str(row,"learning_feedback")).path("outcome").asText();
+            if(outcome.equals("revision")) return "Needs revision";
+            if(outcome.equals("deferred")) return "Deferred";
+        }
+        return display(SESSION_STATUSES,str(row,"status"));
+    }
+
     private Session session(Map<String, Object> row, ZoneId zone, boolean partialFeedback) {
         var start = local(row, "starts_at", zone);
         var end = local(row, "ends_at", zone);
         return new Session(id(row, "id"), str(row, "title"), start.toLocalDate(), minutes(start),
                 start.toLocalDate().equals(end.toLocalDate()) ? minutes(end) : 1440,
                 label(row, "category"), id(row, "task_id"), id(row, "subject_id"), id(row, "milestone_id"),
-                label(row, "priority"), display(SESSION_STATUSES, str(row, "status")), str(row, "notes"),
+                label(row, "priority"), feedbackStatus(row), str(row, "notes"),
                 row.get("actual_minutes") == null ? null : (int) number(row, "actual_minutes"), false,
                 row.get("completed_at") != null, localDateText(row, "completed_at", zone),
                 str(row, "origin").toLowerCase(Locale.ROOT),
                 (int) Duration.between(stamp(row, "starts_at"), stamp(row, "ends_at")).toMinutes(),
                 partialFeedback && row.get("actual_minutes")!=null && number(row,"actual_minutes") <
                         Duration.between(stamp(row,"starts_at"),stamp(row,"ends_at")).toMinutes(),
-                (String)row.get("planning_source"));
+                (String)row.get("planning_source"),
+                row.get("learning_feedback")==null?null:tree(str(row,"learning_feedback")),List.of());
     }
 
     private Event event(Map<String, Object> row, ZoneId zone, boolean exam) {
@@ -162,6 +173,7 @@ class WorkspaceQueries {
             day[0] += session.plannedMinutes();
             if ("Career".equals(session.category())) day[4] += session.plannedMinutes();
             day[2]++;
+            if("Needs revision".equals(session.status())) day[1]+=session.feedback().path("spent").asInt();
             if (session.complete()) {
                 if (!session.partial()) day[3]++;
                 if (session.actualMinutes() != null) scheduled.computeIfAbsent(LocalDate.parse(session.completedOn()), ignored -> new int[6])[1] += session.actualMinutes();

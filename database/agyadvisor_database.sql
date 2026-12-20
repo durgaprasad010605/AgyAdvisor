@@ -1,4 +1,4 @@
--- AgyAdvisor manual baseline through Stage 4.0, MySQL 8.0.16 or later.
+-- AgyAdvisor manual baseline through Stage 5, MySQL 8.0.16 or later.
 -- Run the preflight separately. Continue only on an empty schema.
 -- For a legacy foundation or a partial run, see Manual MySQL Workbench execution in ../README.md.
 -- Enable stop on error in Workbench. MySQL DDL commits statement by statement.
@@ -333,6 +333,9 @@ CREATE TABLE study_sessions (
     actual_minutes INT UNSIGNED,
     check_in_reason VARCHAR(400),
     planning_source VARCHAR(128),
+    learning_feedback JSON,
+    unconfirmed_at DATETIME(6),
+    INDEX ix_session_reconcile(status,unconfirmed_at,ends_at),
     version BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),

@@ -1,4 +1,5 @@
 import { useReducedMotion } from 'framer-motion'
+import { effort } from '../components/Learning'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -16,6 +17,7 @@ const chartTooltip = { background: 'var(--raised)', color: 'var(--text)', border
 export default function AnalyticsPage() {
   const reduced = useReducedMotion()
   const { planning, profile } = useWorkspace()
+  const [view, setView] = useState<'Study time'|'Learning'|'Tasks & career'>('Study time')
   const [period, setPeriod] = useState<'Day' | 'Week' | 'Month'>('Week')
   const zone = profile?.settings.timezone ?? 'Asia/Kolkata'
   const today = todayKey(zone)
@@ -61,31 +63,42 @@ export default function AnalyticsPage() {
   const summary = server?.summary ?? planning.summary
   const skills = profile?.skills?.items ?? []
   return <>
-    <header className="work-heading"><div><p>Student insights</p><h1>Progress Analytics</h1></div><ChoiceTabs label="Analytics period" choices={['Day', 'Week', 'Month']} value={period} onChange={setPeriod} /></header>
-    <Coverage/>
-    <div className="analytics-period"><CalendarRange size={17} /><label>Period containing <input type="date" aria-label="Analytics anchor date" value={anchor} onChange={event => { if (event.target.value) setAnchor(event.target.value) }} /></label>
-      <span>{shortDate(days[0])} – {shortDate(days.at(-1)!)}</span></div>
-    {!uiPreview && !server ? result?.range === range && result.error ? <><Alert message={result.error} /><button className="btn secondary" onClick={() => { setResult(undefined); retry(attempt + 1) }}>Retry analytics</button></> : <p role="status">Loading analytics…</p> : <>
-    <dl className="analytics-ledger"><div><dt>Planned study</dt><dd>{totalPlanned} <small>min</small></dd></div><div><dt>Actual study recorded</dt><dd>{totalDone} <small>min</small></dd></div><div><dt>Active study days</dt><dd>{activeDays} <small>/ {days.length}</small></dd></div><div><dt>Tasks completed</dt><dd>{taskCount}</dd></div><div><dt>Study plan completion</dt><dd>{completionRate}%</dd></div></dl>
-    <div className="analytics-workbench">
-      <section className="insight-chart"><div className="section-line"><h2><ChartNoAxesCombined size={18} /> Study consistency</h2><span className="chart-legend"><span>Planned</span><span>Completed</span></span></div>
-        {totalPlanned || totalDone ? <div className="study-chart"><ResponsiveContainer width="100%" height={215}><BarChart data={chart}><CartesianGrid vertical={false} stroke="var(--border)" /><XAxis dataKey="date" interval="preserveStartEnd" tick={{ fill: 'var(--muted)', fontSize: 11 }} /><YAxis tick={{ fill: 'var(--muted)', fontSize: 11 }} width={36} /><Tooltip contentStyle={chartTooltip} itemStyle={{ color: 'var(--text)' }} cursor={{ fill: 'var(--pale)' }} /><Bar dataKey="planned" name="Planned" fill="var(--accent)" radius={[3, 3, 0, 0]} isAnimationActive={!reduced} animationDuration={230} /><Bar dataKey="completed" name="Marked complete" fill="var(--success)" radius={[3, 3, 0, 0]} isAnimationActive={!reduced} animationDuration={230} /></BarChart></ResponsiveContainer></div> :
+    <header className="work-heading"><h1>My <em>progress</em></h1>
+      <ChoiceTabs label="Progress reports" choices={['Study time','Learning','Tasks & career']} value={view} onChange={setView}/>
+    </header>
+    {view==='Study time' && <div className="report-range">
+      <ChoiceTabs label="Analytics period" choices={['Day', 'Week', 'Month']} value={period} onChange={setPeriod} />
+      <label><CalendarRange size={17} />{shortDate(days[0])}{days.length>1 && ' – '+shortDate(days.at(-1)!)}
+        <input type="date" aria-label="Choose a date" value={anchor} onChange={event=>{if(event.target.value)setAnchor(event.target.value)}}/></label>
+    </div>}
+    {!uiPreview && !server ? result?.range === range && result.error ? <><Alert message={result.error} /><button className="btn secondary" onClick={() => { setResult(undefined); retry(attempt + 1) }}>Try again</button></> : <p role="status">Loading your progress…</p> : <>
+    {view==='Study time' && <div className="report-spread">
+      <section className="sheet report-main">
+        <div className="report-total"><strong>{effort(totalDone)}</strong> studied <span>of {effort(totalPlanned)} planned</span></div><div className="section-line"><h2><ChartNoAxesCombined size={18} /> Minutes per day</h2><span className="chart-legend"><span>Planned</span><span>Completed</span></span></div>
+        {totalPlanned || totalDone ? <div className="study-chart"><ResponsiveContainer width="100%" height={260}><BarChart data={chart}><CartesianGrid vertical={false} stroke="var(--border)" /><XAxis dataKey="date" interval="preserveStartEnd" tick={{ fill: 'var(--muted)', fontSize: 11 }} /><YAxis tick={{ fill: 'var(--muted)', fontSize: 11 }} width={36} /><Tooltip contentStyle={chartTooltip} itemStyle={{ color: 'var(--text)' }} cursor={{ fill: 'var(--pale)' }} /><Bar dataKey="planned" name="Planned" fill="var(--accent)" radius={[3, 3, 0, 0]} isAnimationActive={!reduced} animationDuration={230} /><Bar dataKey="completed" name="Studied" fill="var(--intelligence)" radius={[3, 3, 0, 0]} isAnimationActive={!reduced} animationDuration={230} /></BarChart></ResponsiveContainer></div> :
           <div className="chart-placeholder"><ArrowDown size={21} /><p>Schedule a study session and mark it complete to see your consistency here.</p><Link className="text-link" to="/planner">Open study planner</Link></div>}
-        <p className="fine">Actual study minutes count only when you record them on a completed session.</p>
+        <p className="fine">Check in after a session to count your study time.</p>
       </section>
-      <section className="insight-chart"><div className="section-line"><h2><Activity size={18} /> Learning activity</h2><span className="fine">Completed study by day</span></div>
+      <section className="sheet report-details">
+        <div className="report-circle" style={{'--done':completionRate+'%'} as React.CSSProperties}><strong>{completionRate}%</strong><small>Sessions done</small></div>
+        <dl><div><dt>Days studied</dt><dd>{activeDays} of {days.length}</dd></div><div><dt>Tasks done</dt><dd>{taskCount}</dd></div>
+          <div><dt>Partly done</dt><dd>{partial}</dd></div><div><dt>Missed</dt><dd>{missed}</dd></div></dl>
+        </section>
+      <section className="sheet report-days"><div className="section-line"><h2><Activity size={18} /> Study days</h2><span className="fine">Minutes studied</span></div>
         <div className="activity-grid" aria-label="Learning activity heatmap">{chart.map((item, index) => <span key={days[index]} title={`${item.date}: ${item.completed} minutes`} aria-label={`${item.date}: ${item.completed} minutes`} role="img" style={{ '--heat': item.completed ? Math.min(item.completed / 120, 1) : 0 } as React.CSSProperties}>{fromKey(days[index]).getUTCDate()}</span>)}</div>
-        <div className="path-stats">
-          {[[Math.max(0,totalDone-actualCareer),'Academic min'],[actualCareer,'Career min'],[partial,'Partial'],[missed,'Missed']].map(([n,title])=><div key={title}><strong>{n}</strong><small>{title}</small></div>)}
-        </div>
-        <h3>Planned time distribution</h3><p className="muted">{totalPlanned ? `${academic} min academic · ${career} min career` : 'No scheduled study in this period.'}</p>
+        <p>{effort(Math.max(0,totalDone-actualCareer))} for classes · {effort(actualCareer)} for career</p>
+      </section>
+      <section className="sheet report-days">
+        <h3>Planned time</h3><p className="muted">{totalPlanned ? `${academic} min academic · ${career} min career` : 'No scheduled study in this period.'}</p>
         {totalPlanned > 0 && <progress className="progress-bar distribution-bar" value={career} max={totalPlanned} aria-label="Career share of planned study" />}
       </section>
-      <section className="insight-chart"><h2><Check size={18} /> Subject syllabus</h2><p className="muted">{summary?.subjects ?? planning.subjects.length} subjects · {summary?.completedTopics ?? completedTopics} completed topics{summary ? ` · ${summary.syllabusPercentage}% complete` : ''}</p>
+      </div>}
+      {view==='Learning' && <><Coverage/><section className="sheet report-days"><h2><Check size={18} /> Subjects</h2><p className="muted">{summary?.subjects ?? planning.subjects.length} subjects · {summary?.completedTopics ?? completedTopics} completed topics{summary ? ` · ${summary.syllabusPercentage}% complete` : ''}</p>
         {planning.subjects.length ? <ul className="syllabus-report">{planning.subjects.map(subject => { const progress = syllabus(subject); return <li key={subject.id}><Link className="text-link" to={`/subjects?subject=${subject.id}`}>{subject.title}</Link><span>{progress.done} / {progress.total} topics</span><small>{percentage(progress.done, progress.total)}%</small>{progress.total > 0 && <progress className="progress-bar" value={progress.done} max={progress.total} aria-label={subject.title + ' completion'} />}</li> })}</ul> : <p className="inline-state">Add subjects and mark syllabus topics complete to see progress.</p>}
       </section>
-      <section className="insight-chart"><h2>Task progress</h2><p>{summary?.completedTasks ?? totals.completed} completed · {summary?.pendingTasks ?? totals.pending} pending · {summary?.overdueTasks ?? totals.overdue} overdue</p><p>{summary?.taskPercentage ?? totals.percentage}% complete</p><Link className="text-link" to="/tasks">Open tasks</Link></section>
-      <section className="insight-chart"><h2><Compass size={18} /> Career progress</h2><p className="muted">{skills.length ? `${skills.filter(skill => skill.status === 'COMPLETED').length} of ${skills.length} recorded skills marked complete.` : 'No skills recorded.'}</p><p className="muted">{planning.milestones.length ? `${summary?.completedMilestones ?? planning.milestones.filter(item => item.status === 'Completed').length} of ${planning.milestones.length} milestones complete.` : 'No milestones recorded.'}</p> {!!planning.milestones.length && <progress className="progress-bar" aria-label="Milestones completed" value={planning.milestones.filter(m=>m.status==='Completed').length} max={planning.milestones.length}/>}<Link className="text-link" to="/career">Open Career Journey</Link></section>
-    </div></>}
+      </>}
+      {view==='Tasks & career' && <div className="report-spread"><section className="sheet report-days"><h2>Task progress</h2><p>{summary?.completedTasks ?? totals.completed} completed · {summary?.pendingTasks ?? totals.pending} pending · {summary?.overdueTasks ?? totals.overdue} overdue</p><p>{summary?.taskPercentage ?? totals.percentage}% complete</p><Link className="text-link" to="/tasks">Open tasks</Link></section>
+      <section className="sheet report-days"><h2><Compass size={18} /> Career progress</h2><p className="muted">{skills.length ? `${skills.filter(skill => skill.status === 'COMPLETED').length} of ${skills.length} recorded skills marked complete.` : 'No skills recorded.'}</p><p className="muted">{planning.milestones.length ? `${summary?.completedMilestones ?? planning.milestones.filter(item => item.status === 'Completed').length} of ${planning.milestones.length} milestones complete.` : 'No milestones recorded.'}</p> {!!planning.milestones.length && <progress className="progress-bar" aria-label="Milestones completed" value={planning.milestones.filter(m=>m.status==='Completed').length} max={planning.milestones.length}/>}<Link className="text-link" to="/career">View career path</Link></section>
+    </div>}</>}
   </>
 }

@@ -7,12 +7,12 @@ import { useWorkspace } from '../../hooks/useWorkspace'
 import { errorMessage } from '../../services/api'
 import { careerGoal, priorities, studyTime, weekdays, type Academic, type Availability, type Career, type Goals, type Priority, type Profile, type Sections, type Skill, type Skills, type Weekday } from '../../types/profile'
 
-export const sectionTitles = { academic: 'Academic profile', career: 'Career interests', skills: 'Skills and experience', availability: 'Study availability', goals: 'Goals and preferences' }
+export const sectionTitles = { academic: 'College', career: 'Career', skills: 'Skills', availability: 'Study hours', goals: 'Goals' }
 export const sectionDescriptions = {
   academic: 'Tell us where you study and what you’re working toward.',
-  career: 'Select the paths you’re interested in and choose one as your primary goal.',
+  career: 'Pick your interests, then choose one to focus on.',
   skills: 'Add skills you already have and skills you’re learning.',
-  availability: 'Set the days and time you can realistically dedicate to studying.',
+  availability: 'Choose your study days and how much time you have.',
   goals: 'Describe what you want to achieve and how you prefer to learn.',
 }
 
@@ -55,7 +55,7 @@ function Specialization({domain,value,onChange}:{domain:string;value:string;onCh
         return <button type="button" className="chip" key={t} disabled={next.length+role.length>97} aria-pressed={selected.includes(t)} onClick={()=>combine(next)}>{t}</button>
       })}</div>
     </>}
-    {role && <small>Path preview ? {domain} ? {role} {fixed?'? MongoDB, Express, '+({R:'React',A:'Angular',V:'Vue'}[role[2] as 'R'|'A'|'V'])+', Node.js':stack && '? '+stack}</small>}
+    {role && <small>{domain} → {role} {fixed?'· MongoDB, Express, '+({R:'React',A:'Angular',V:'Vue'}[role[2] as 'R'|'A'|'V'])+', Node.js':stack && '· '+stack}</small>}
   </div>
 }
 const degrees = ['B.Tech', 'B.E.', 'B.Sc.', 'B.S. (4 years)', 'B.A.', 'B.Com.', 'BBA', 'BCA', 'LL.B.', 'B.Des.', 'MBBS', 'MBA', 'MCA', 'M.Tech', 'M.Sc.', 'M.A.', 'Diploma']
@@ -104,7 +104,7 @@ export function AcademicEditor({ initial, ...navigation }: Navigation & { initia
   return <Editor section="academic" value={{ ...data, year: Number(data.year), semester: Number(data.semester), graduationYear: data.graduationYear ? Number(data.graduationYear) : null }} {...navigation}>
     <div className="form-grid">
       {([['university', 'University', 160], ['college', 'College or institution', 160], ['degree', 'Degree or programme', 100], ['branch', 'Department or branch', 100], ['regulation', 'Academic regulation (optional)', 100]] as const).map(([key, title, limit]) => <Field key={key} label={title}><input required={key !== 'regulation'} list={key === 'degree' || key === 'branch' ? 'academic-' + key : undefined} maxLength={limit} value={data[key]} onChange={e => set({ ...data, [key]: e.target.value })} /></Field>)}
-      {([['year', 'Current academic year', 1, 8], ['semester', 'Current semester', 1, 16], ['graduationYear', 'Expected graduation year (optional)', 2000, 2100]] as const).map(([key, title, min, max]) => <Field key={key} label={title}><input required={key !== 'graduationYear'} type="number" min={min} max={max} value={data[key]} onChange={e => set({ ...data, [key]: e.target.value })} /></Field>)}
+      {([['year', 'Year of study', 1, 8], ['semester', 'Current semester', 1, 16], ['graduationYear', 'Graduation year (optional)', 2000, 2100]] as const).map(([key, title, min, max]) => <Field key={key} label={title}><input required={key !== 'graduationYear'} type="number" min={min} max={max} value={data[key]} onChange={e => set({ ...data, [key]: e.target.value })} /></Field>)}
     </div>
     <datalist id="academic-degree">{degrees.map(degree => <option key={degree} value={degree} />)}</datalist>
     <datalist id="academic-branch">{departments.map(department => <option key={department} value={department} />)}</datalist>
@@ -129,15 +129,15 @@ export function CareerEditor({ initial, ...navigation }: Navigation & { initial:
     <div className="choice-grid" role="group" aria-label="Career interests">
       {options.map(option => <button key={option} type="button" className="chip" aria-pressed={data.interests.includes(option)} onClick={() => toggle(option)}>{option}</button>)}
     </div>
-    <div className="inline-fields"><Field label="Custom career interest"><input value={custom} maxLength={100} onChange={e => setCustom(e.target.value)} /></Field><button type="button" className="btn secondary" disabled={!custom.trim() || options.some(item => item.toLowerCase() === custom.trim().toLowerCase()) || data.interests.length >= 15} onClick={() => { toggle(custom.trim()); setCustom('') }}><Plus size={17} /> Add interest</button></div>
-    <Field label="Primary career direction"><select required value={data.primary} onChange={e => set({ ...data, primary: e.target.value, role: e.target.value === data.primary ? data.role : '', goal: e.target.value === data.primary ? data.goal : '' })}><option value="">Choose a direction</option>{data.interests.map(item => <option key={item}>{item}</option>)}</select></Field>
+    <details className="custom-interest"><summary>My interest isn’t listed</summary><div className="inline-fields"><Field label="Other interest"><input value={custom} maxLength={100} onChange={e => setCustom(e.target.value)} /></Field><button type="button" className="btn secondary" disabled={!custom.trim() || options.some(item => item.toLowerCase() === custom.trim().toLowerCase()) || data.interests.length >= 15} onClick={() => { toggle(custom.trim()); setCustom('') }}><Plus size={17} /> Add interest</button></div></details>
+    <Field label="Main interest"><select required value={data.primary} onChange={e => set({ ...data, primary: e.target.value, role: e.target.value === data.primary ? data.role : '', goal: e.target.value === data.primary ? data.goal : '' })}><option value="">Choose an interest</option>{data.interests.map(item => <option key={item}>{item}</option>)}</select></Field>
     <div className="form-grid">
       {data.primary !== undecided && <>
         <Specialization domain={data.primary} value={data.role ?? ''} onChange={role=>set({...data,role})}/>
-        <Field label="Primary career goal (optional)"><input maxLength={300} value={data.goal ?? ''} onChange={e => set({ ...data, goal: e.target.value })} /></Field>
+        <Field label="Career goal (optional)"><input maxLength={300} value={data.goal ?? ''} onChange={e => set({ ...data, goal: e.target.value })} /></Field>
       </>}
       <Field label="Target date or timeline"><input type={data.timeline && !/^\d{4}-\d{2}-\d{2}$/.test(data.timeline)?'text':'date'} maxLength={100} value={data.timeline ?? ''} onChange={e => set({ ...data, timeline: e.target.value })} /></Field>
-      <Field label="Career preparation status"><select value={data.preparation ?? ''} onChange={e => set({ ...data, preparation: e.target.value })}><option value="">Select if applicable</option>{['Exploring options', 'Getting started', 'Building skills', 'Preparing applications', 'Applying or interviewing'].map(option => <option key={option}>{option}</option>)}</select></Field>
+      <Field label="Where are you now?"><select value={data.preparation ?? ''} onChange={e => set({ ...data, preparation: e.target.value })}><option value="">Select if applicable</option>{['Exploring options', 'Getting started', 'Building skills', 'Preparing applications', 'Applying or interviewing'].map(option => <option key={option}>{option}</option>)}</select></Field>
     </div>
 
   </Editor>
@@ -153,12 +153,12 @@ export function SkillsEditor({ initial, ...navigation }: Navigation & { initial:
   return <Editor section="skills" value={data} {...navigation}>
     <label className="check-label"><input type="checkbox" checked={!!data.startingFromScratch} disabled={data.items.length > 0} onChange={e => set({ ...data, startingFromScratch: e.target.checked })} />I’m starting from scratch</label>
     {!data.startingFromScratch && <div className="inline-fields skill-add"><Field label="Search or add a skill"><input list="skill-options" maxLength={80} value={name} onChange={e => setName(e.target.value)} /><datalist id="skill-options">{skillOptions.map(option => <option key={option} value={option} />)}</datalist></Field>
-      <Field label="Self-reported proficiency"><select value={proficiency} onChange={e => setProficiency(e.target.value as typeof proficiency)}><option value="">Select proficiency</option>{(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map(value => <option key={value} value={value}>{label(value)}</option>)}</select></Field>
+      <Field label="Your level"><select value={proficiency} onChange={e => setProficiency(e.target.value as typeof proficiency)}><option value="">Choose a level</option>{(['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map(value => <option key={value} value={value}>{label(value)}</option>)}</select></Field>
       <button type="button" className="btn secondary" disabled={!proficiency || !name.trim() || data.items.length >= 40 || data.items.some(item => item.name.toLowerCase() === name.trim().toLowerCase())} onClick={() => { if (!proficiency) return; set({ ...data, items: [...data.items, { name: name.trim(), category: 'General', proficiency, status: 'EXISTING' }] }); setName(''); setProficiency('') }}><Plus size={17} /> Add skill</button></div>}
     {data.items.map((item, index) => <div className="skill-editor-row" key={item.name}>
       <strong>{item.name}</strong>
       <Field label="Category"><input required maxLength={60} value={item.category} onChange={e => change(index, { category: e.target.value })} /></Field>
-      <Field label="Proficiency"><select value={item.proficiency} onChange={e => change(index, { proficiency: e.target.value as Skill['proficiency'] })}>{['BEGINNER', 'INTERMEDIATE', 'ADVANCED'].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></Field>
+      <Field label="Level"><select value={item.proficiency} onChange={e => change(index, { proficiency: e.target.value as Skill['proficiency'] })}>{['BEGINNER', 'INTERMEDIATE', 'ADVANCED'].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></Field>
       <Field label="Status"><select value={item.status} onChange={e => change(index, { status: e.target.value as Skill['status'] })}>{['EXISTING', 'LEARNING', 'COMPLETED'].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></Field>
       <button type="button" className="icon-btn" aria-label={'Remove ' + item.name} onClick={() => set({ ...data, items: data.items.filter((_, position) => index !== position) })}><X size={19} /></button>
     </div>)}
@@ -182,22 +182,22 @@ export function AvailabilityEditor({ initial, ...navigation }: Navigation & { in
     set({ ...data, windows: { ...data.windows, [day]: data.windows?.[day]?.map((range, position) => position === index ? { ...range, [boundary]: minutes } : range) } })
   }
   return <Editor section="availability" value={data} {...navigation}>
-    <div><h3>Weekly availability</h3><p className="fine">Set a study limit for each available day. Preferred windows are optional and do not create study sessions.</p></div>
+    <p className="fine">Choose a preset or pick individual days. Set a limit in minutes for each day.</p>
     <div className="chip-list" aria-label="Availability presets"><button className="chip" type="button" onClick={() => preset(weekdays.slice(0, 5), 60)}>Weekdays · 60 min</button><button className="chip" type="button" onClick={() => preset(weekdays.slice(5), 120)}>Weekend · 120 min</button></div>
-    <div className="availability-bars" aria-label={`Total weekly availability: ${total} minutes`}>
-      {weekdays.map(day => <div key={day}><meter min={0} max={Math.max(60, ...Object.values(data.days))} value={data.days[day] ?? 0} aria-label={label(day) + ' availability'} /><span>{label(day.slice(0, 3))}</span></div>)}
+    <div className="day-picks">
+      {weekdays.map(day=><button key={day} type="button" aria-pressed={day in data.days}
+        onClick={()=>{
+          const days={...data.days}, windows={...data.windows}
+          if(day in days){delete days[day];delete windows[day]}
+          else days[day]=Math.max(data.sessionMinutes,60)
+          set({...data,days,windows})
+        }}>
+        {label(day.slice(0,3))}<small>{day in data.days?data.days[day]+'m':'Off'}</small>
+      </button>)}
     </div>
-    <p className="fine">{total} min available per week</p>
-    <div className="weekday-list">{weekdays.map(day => <div key={day} className="weekday">
-      <label className="check-label"><input type="checkbox" checked={day in data.days} onChange={e => {
-        const days = { ...data.days }
-        const windows = { ...data.windows }
-        if (e.target.checked) days[day] = 0
-        else delete days[day]
-        if (!e.target.checked) delete windows[day]
-        set({ ...data, days, windows })
-      }} />{label(day)}</label>
-      {day in data.days && <>
+    <h3>{Math.floor(total/60)}h {total%60}m a week</h3>
+    <div className="weekday-list">{weekdays.filter(day=>day in data.days).map(day=><div key={day} className="weekday">
+        <strong>{label(day)}</strong>
         <input aria-label={label(day) + ' available minutes'} placeholder="Minutes" type="number" required min={Math.max(15, data.sessionMinutes)} max={720} value={data.days[day] || ''} onChange={e => set({ ...data, days: { ...data.days, [day]: e.target.valueAsNumber || 0 } })} />
         <div className="day-windows">
           {data.windows?.[day]?.map((range, index) => <div className="time-window" key={index}>
@@ -205,15 +205,14 @@ export function AvailabilityEditor({ initial, ...navigation }: Navigation & { in
             <Field label={`Window ${index + 1} end`}><input type="time" required value={range.end < 0 ? '' : studyTime(range.end % 1440)} onChange={e => updateWindow(day, index, 'end', e.target.value)} /></Field>
             <button type="button" className="icon-btn" aria-label={`Remove ${label(day)} window ${index + 1}`} onClick={() => set({ ...data, windows: { ...data.windows, [day]: data.windows?.[day]?.filter((_, position) => position !== index) } })}><X size={17} /></button>
           </div>)}
-          <button type="button" className="btn secondary" disabled={(data.windows?.[day]?.length ?? 0) >= 6} onClick={() => set({ ...data, windows: { ...data.windows, [day]: [...(data.windows?.[day] ?? []), { start: -1, end: -1 }] } })}><Plus size={16} /> Add {label(day)} window</button>
+          <button type="button" className="btn secondary" disabled={(data.windows?.[day]?.length ?? 0) >= 6} onClick={() => set({ ...data, windows: { ...data.windows, [day]: [...(data.windows?.[day] ?? []), { start: -1, end: -1 }] } })}><Plus size={16} /> Add time slot</button>
         </div>
-      </>}
     </div>)}</div>
-    <div className="form-grid">
-      <Field label="Preferred time of day"><select value={data.preferredTime} onChange={e => set({ ...data, preferredTime: e.target.value as Availability['preferredTime'] })}>{['FLEXIBLE', 'MORNING', 'AFTERNOON', 'EVENING'].map(option => <option key={option} value={option}>{label(option)}</option>)}</select></Field>
-      <Field label="Preferred session length (minutes)"><input required type="number" min={15} max={180} value={data.sessionMinutes || ''} onChange={e => set({ ...data, sessionMinutes: e.target.valueAsNumber || 0 })} /></Field>
-      <Field label="Preferred career preparation per study day (minutes)"><input type="number" min={0} max={720} value={data.careerMinutes ?? ''} onChange={e => set({ ...data, careerMinutes: e.target.value === '' ? null : e.target.valueAsNumber })} /></Field>
-      <Field label="Preferred break length (minutes)"><input type="number" min={0} max={Math.min(60, data.sessionMinutes - 1)} value={data.breakMinutes ?? ''} onChange={e => set({ ...data, breakMinutes: e.target.value === '' ? null : e.target.valueAsNumber })} /></Field>
+    <h3>Session preferences</h3><div className="form-grid">
+      <Field label="Best time to study"><select value={data.preferredTime} onChange={e => set({ ...data, preferredTime: e.target.value as Availability['preferredTime'] })}>{['FLEXIBLE', 'MORNING', 'AFTERNOON', 'EVENING'].map(option => <option key={option} value={option}>{label(option)}</option>)}</select></Field>
+      <Field label="Session length (min)"><input required type="number" min={15} max={180} value={data.sessionMinutes || ''} onChange={e => set({ ...data, sessionMinutes: e.target.valueAsNumber || 0 })} /></Field>
+      <Field label="Career practice per day (min)"><input type="number" min={0} max={720} value={data.careerMinutes ?? ''} onChange={e => set({ ...data, careerMinutes: e.target.value === '' ? null : e.target.valueAsNumber })} /></Field>
+      <Field label="Break length (min)"><input type="number" min={0} max={Math.min(60, data.sessionMinutes - 1)} value={data.breakMinutes ?? ''} onChange={e => set({ ...data, breakMinutes: e.target.value === '' ? null : e.target.valueAsNumber })} /></Field>
     </div>
     <Field label={`Academic study ${data.academicShare}% · Career preparation ${100 - data.academicShare}%`}><input type="range" min={0} max={100} step={5} value={data.academicShare} onChange={e => set({ ...data, academicShare: e.target.valueAsNumber })} /></Field>
   </Editor>
@@ -222,7 +221,7 @@ export function AvailabilityEditor({ initial, ...navigation }: Navigation & { in
 export function GoalsEditor({ initial, ...navigation }: Navigation & { initial: Goals | null }) {
   const [data, set] = useState<Goals>(initial ?? { shortTerm: '', longTerm: '', timeline: '', learning: '', requirements: '' })
   return <Editor section="goals" value={data} {...navigation}>
-    <div className="choice-grid" role="group" aria-label="Planning priorities">{(Object.keys(priorities) as Priority[]).map(priority => {
+    <h3>What matters most?</h3><div className="choice-grid" role="group" aria-label="Planning priorities">{(Object.keys(priorities) as Priority[]).map(priority => {
       const selected = data.priorities ?? []
       return <button className="chip" type="button" key={priority} aria-pressed={selected.includes(priority)} onClick={() => set({ ...data, priorities: selected.includes(priority) ? selected.filter(item => item !== priority) : [...selected, priority] })}>{priorities[priority]}</button>
     })}</div>
@@ -233,7 +232,7 @@ export function GoalsEditor({ initial, ...navigation }: Navigation & { initial: 
       <Field label="Goal timeline"><input maxLength={100} value={data.timeline ?? ''} onChange={e => set({ ...data, timeline: e.target.value })} /></Field>
       <Field label="Study preferences"><input maxLength={300} value={data.learning ?? ''} onChange={e => set({ ...data, learning: e.target.value })} /></Field>
     </div>
-    <Field label="Additional academic requirements (optional)"><textarea maxLength={600} value={data.requirements ?? ''} onChange={e => set({ ...data, requirements: e.target.value })} /></Field>
+    <Field label="Anything else to plan for?"><textarea maxLength={600} value={data.requirements ?? ''} onChange={e => set({ ...data, requirements: e.target.value })} /></Field>
   </Editor>
 }
 

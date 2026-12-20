@@ -26,7 +26,7 @@ async function requestCode(address: string, resend = false): Promise<Challenge> 
 function ForgotForm({ received }: { received: (challenge: Challenge) => void }) {
   const [failure, setFailure] = useState('')
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<z.infer<typeof addressSchema>>({ resolver: zodResolver(addressSchema) })
-  return <AuthFrame title="Forgot your password?" description="Enter your registered email address to request a verification code.">
+  return <AuthFrame title="Forgot your password?" description="We’ll send a code to the email you used to sign up.">
     <form className="form-stack" noValidate onSubmit={handleSubmit(async values => {
       setFailure('')
       try { received(await requestCode(values.email)) } catch (error) { setFailure(errorMessage(error)) }
@@ -74,7 +74,7 @@ function VerifyForm({ challenge, replace, verified, changeEmail }: {
   const [name, domain] = challenge.email.split('@')
   const masked = name.slice(0, 1) + '•••@' + domain
   const expired = now >= challenge.expiresAt
-  return <AuthFrame title="Enter your verification code"
+  return <AuthFrame title="Check your email"
     description={'If this address is registered, a six-digit code can arrive at ' + masked + '.'}>
     <form className="form-stack" onSubmit={async event => {
       event.preventDefault()
@@ -104,7 +104,7 @@ function VerifyForm({ challenge, replace, verified, changeEmail }: {
             }} />)}
         </div>
       </fieldset>
-      <p className="fine">{expired ? 'Request a new code to continue.' : 'Code window ' + countdown(challenge.expiresAt, now)}</p>
+      <p className="fine">{expired ? 'Request a new code to continue.' : 'Code expires in ' + countdown(challenge.expiresAt, now)}</p>
       <button className="btn primary full" disabled={busy !== null || expired || digits.some(digit => !digit)}>{busy === 'verify' ? 'Verifying…' : 'Verify code'}</button>
       <div className="auth-recovery-actions">
         <button type="button" className="btn secondary" onClick={changeEmail} disabled={busy !== null}>Change email</button>
@@ -149,7 +149,7 @@ function ResetSuccess() {
     const id = window.setTimeout(() => navigate('/login', { replace: true }), 6000)
     return () => window.clearTimeout(id)
   }, [navigate])
-  return <AuthFrame title="Password reset complete" description="Your previous sessions have been signed out. Use your new password to sign in.">
+  return <AuthFrame title="Password reset complete" description="You’ve been signed out on all devices. Sign in with your new password.">
     <p className="auth-switch"><Link className="btn primary" to="/login" replace>Back to sign in</Link></p>
   </AuthFrame>
 }

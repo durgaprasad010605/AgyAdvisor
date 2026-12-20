@@ -1,0 +1,102 @@
+name: agyadvisor
+
+services:
+  ai-service:
+    build: ./ai-service
+    ports:
+      - "127.0.0.1:5173:8081"
+    environment:
+      - AI_SERVICE_TOKEN
+      - AI_PRIMARY_PROVIDER
+      - AI_PROVIDER
+      - AI_SECONDARY_PROVIDER
+      - AI_PROVIDER_FALLBACK_ENABLED
+      - AI_MODEL
+      - AI_API_KEY
+      - AI_BASE_URL
+      - AI_TIMEOUT_SECONDS
+      - AI_WORKFLOW_TIMEOUT_SECONDS
+      - AI_MAX_RETRIES
+      - AI_MAX_CORRECTIONS
+      - AI_MAX_BODY_BYTES
+      - AI_MAX_CONCURRENT_REQUESTS
+      - AI_DOCS
+      - GEMINI_API_KEY
+      - GEMINI_MODEL
+      - GROQ_API_KEY
+      - GROQ_MODEL
+      - GROQ_BASE_URL
+      - SYLLABUS_MAX_BYTES
+      - SYLLABUS_MAX_PAGES
+      - GEMINI_RPM
+      - GEMINI_RPD
+      - GEMINI_TPM
+      - GEMINI_TPD
+      - GEMINI_CONCURRENCY
+      - GEMINI_OUTPUT
+      - GROQ_RPM
+      - GROQ_RPD
+      - GROQ_TPM
+      - GROQ_TPD
+      - GROQ_CONCURRENCY
+      - GROQ_OUTPUT
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+
+  backend:
+    build: ./backend
+    # The planning client permits plain HTTP only on loopback.
+    network_mode: service:ai-service
+    environment:
+      - DB_URL
+      - DB_USER
+      - DB_PASSWORD
+      - JWT_SECRET
+      - OTP_SECRET
+      - MAIL_FROM
+      - MAIL_FROM_NAME
+      - MAIL_USERNAME
+      - MAIL_APP_PASSWORD
+      - CORS_ALLOWED_ORIGINS
+      - AI_SERVICE_TOKEN
+      - AI_CONNECT_TIMEOUT_SECONDS
+      - AI_READ_TIMEOUT_SECONDS
+      - APP_PLANNING_SCHEDULED_SCANS
+      - APP_PLANNING_NEW_ACTIVITY_ONLY
+      - SYLLABUS_MAX_BYTES
+      - SERVER_ADDRESS=127.0.0.1
+      - SERVER_PORT=8080
+      - SPRING_PROFILES_ACTIVE=application
+      - AI_SERVICE_URL=http://127.0.0.1:8000
+      - SECURE_COOKIES=${SECURE_COOKIES:-false}
+    depends_on:
+      ai-service:
+        condition: service_healthy
+        restart: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "4", "http://127.0.0.1:8080/api/auth/csrf"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+  frontend:
+    build: ./frontend
+    network_mode: service:ai-service
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/ && wget -q -O /dev/null http://127.0.0.1:8081/api/auth/csrf"]
+      interval: 20s
+      timeout: 6s
+      retries: 3

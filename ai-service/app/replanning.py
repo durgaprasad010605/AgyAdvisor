@@ -22,7 +22,7 @@ def missed_work(request: Request) -> list[Work]:
         if issue.kind not in {"MISSED_SESSION", "SESSION_CANCELLED", "PARTIAL_SESSION"}:
             continue
         session = sessions.get(issue.session_id)
-        if (not session or (session.status not in {"Missed", "Cancelled"} and issue.kind != "PARTIAL_SESSION") or session.task_id
+        if (not session or (session.status not in {"Missed", "Cancelled", "Needs revision", "Deferred"} and issue.kind != "PARTIAL_SESSION") or session.task_id
                 or session.milestone_id or session.category == "Break"):
             # Linked work is already accounted for by its task or milestone.
             continue

@@ -145,7 +145,7 @@ class PlanningApplication {
             String notes=id==null?s.path("objective").asText():context.sessions().stream().filter(old->old.id().equals(source)).findFirst().orElseThrow().notes();
             workspace.plannedSession(user,id,new WorkspaceData.Session(null,s.required("title").asText(),day,from,until,
                     s.required("category").asText(),task,nullable(s,"subjectId"),resolvedMilestone,s.required("priority").asText(),
-                    "Scheduled",notes,null,false,false,null,"Advisor",until-from,false, id==null?planningSource(s,resolvedMilestone):null));
+                    "Scheduled",notes,null,false,false,null,"Advisor",until-from,false, id==null?planningSource(s,resolvedMilestone):null,null,List.of()));
         }
         for(var event:proposal.path("eventIds")) if(db.update("UPDATE scheduling_issues SET resolved_at=UTC_TIMESTAMP(6) WHERE user_id=? AND id=? AND resolved_at IS NULL",user,event.asText())!=1)
             throw conflict("Replanning event changed");

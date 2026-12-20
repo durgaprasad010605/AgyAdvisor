@@ -1,55 +1,102 @@
-import { useSearchParams } from 'react-router-dom'
-import { ChoiceTabs } from '../components/ui'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowUpRight, CalendarClock, CircleCheck, ClipboardList, Clock3, History, ListRestart, MessagesSquare, Sparkles } from 'lucide-react'
+import { Dialog } from '../components/ui'
 import { PlanningAssistant } from '../components/PlanningAssistant'
-import { ConstraintForm } from '../components/ConstraintForm'
-import { Link } from 'react-router-dom'
-import { ShieldCheck } from 'lucide-react'
-import { Badge, PageHeader } from '../components/ui'
+import { ConstraintForm, type ConstraintDraft } from '../components/ConstraintForm'
 import { clock, sessionConflicts, shortDate } from '../context/planning'
 import { useWorkspace } from '../hooks/useWorkspace'
 import { errorMessage } from '../services/api'
+import { uiPreview } from '../context/mode'
 
 export function AdvisorPage() {
   const { planning, profile } = useWorkspace()
-  const [params,setParams]=useSearchParams()
-  const mode=params.has('change')?'Report change':params.has('manual')?'Add details':'Ask advisor'
-  return <><PageHeader title="AI Academic Advisor" description="Study questions and schedule changes" />
-    <div className="advisor-studio"><section className="tile content-stack">
-      <ChoiceTabs label="Conversation" choices={['Ask advisor','Report change','Add details']} value={mode} onChange={v=>setParams(v==='Report change'?{change:'1'}:v==='Add details'?{manual:'1'}:{})}/>
-      {mode==='Add details'?<ConstraintForm/>:<PlanningAssistant key={mode} kind={mode==='Ask advisor'?'ADVICE':'INTERPRET'}/>}
-      <small>When enabled, Gemini or Groq processes your message and selected planning information.</small>
-    </section>
-      <aside className="panel module-aside"><h2>Your planning context</h2><p>{profile?.academic?.degree} {profile?.academic?.branch}</p>
-        <p>{planning.subjects.length} subjects · {planning.tasks.filter(t => !['Completed','Cancelled'].includes(t.status)).length} pending tasks</p>
-        {profile?.career && <p>Career goal · {profile.career.goal || profile.career.primary}</p>}
-        <Link className="text-link" to="/planner">Review study availability</Link></aside></div></>
+  const [params] = useSearchParams()
+  const change = params.has('change')
+  const manual = params.has('manual')
+  return <div className="conversation">
+    <div className="advisor-emblem"><Sparkles size={32}/></div>
+    <h1>{manual?'Update your schedule':change?'What changed?':<>Ask your <em>advisor</em></>}</h1>
+    <nav className="advisor-links" aria-label="Advisor tools">
+      <Link aria-current={!change && !manual?'page':undefined} to="/advisor">Ask a question</Link>
+      <Link aria-current={change?'page':undefined} to="/advisor?change=1">Describe a change</Link>
+      <Link aria-current={manual?'page':undefined} to="/advisor?manual=1">Fill in a form</Link>
+    </nav>
+    {manual ? <div className="sheet"><ConstraintForm/></div> :
+      <PlanningAssistant key={change?'change':'ask'} kind={change?'INTERPRET':'ADVICE'}/>}
+    {!manual && <details className="advisor-sources"><summary>What can the advisor see?</summary>
+      <p>When enabled, Gemini or Groq receives your message and relevant details from your plan.</p>
+      <div className="action-line">
+        <Link to="/subjects">{planning.subjects.length} subjects</Link>
+        <Link to="/tasks">{planning.tasks.filter(t=>!['Completed','Cancelled'].includes(t.status)).length} open tasks</Link>
+        <Link to="/settings?section=availability">Study hours</Link>
+        <Link to="/settings?section=career">{profile?.career?.role || 'Career goal'}</Link>
+      </div>
+    </details>}
+  </div>
 }
+
+const options = [
+  {label:'I missed a session', icon:ListRestart, kind:'progress', outcome:'missed'},
+  {label:'I’m busy', icon:Clock3, kind:'commitment'},
+  {label:'A deadline moved', icon:ClipboardList, kind:'deadline'},
+  {label:'Move a session', icon:CalendarClock, kind:'move_session'},
+] as const
+
+const changeNames:Record<string,string> = {
+  MISSED_SESSION:'Missed session', PARTIAL_SESSION:'Partly finished', SESSION_CANCELLED:'Cancelled session',
+  MILESTONE_COMPLETED:'Milestone finished', CAREER_CHANGED:'New career goal', SESSION_RESCHEDULED:'New time',
+  NEW_ASSIGNMENT:'New assignment', URGENT_TASK:'Due soon', SUBJECT_REQUIREMENTS:'Study goal changed',
+  COMMITMENT_ADDED:'Busy time', DEADLINE_CHANGED:'New due date', OVERDUE_TASK:'Overdue task',
+}
+
 export function ReplanningPage() {
   const { planning, profile, checkIssues, acknowledgeIssue, planningBusy, notify } = useWorkspace()
+  const [draft, setDraft] = useState<ConstraintDraft>()
+  const [history, showHistory] = useState(false)
+  const [revision, refresh] = useState(0)
   const zone = profile?.settings.timezone ?? 'Asia/Kolkata'
   const conflicts = sessionConflicts(planning.sessions)
-  const missed = planning.sessions.filter(item => item.status === 'Missed')
+  const missed = planning.sessions.filter(s=>s.status==='Missed')
   const issues = planning.issues ?? []
-  const open = issues.filter(issue => !issue.resolvedAt)
+  const open = issues.filter(issue=>!issue.resolvedAt)
+  const list = history ? issues.filter(issue=>issue.resolvedAt) : open
   const issueTime=(v:unknown)=>typeof v==='string' && !Number.isNaN(Date.parse(v))?new Date(v).toLocaleString('en-IN',{timeZone:zone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):''
   const issueValue = (value: unknown) => typeof value === 'string' ? value
     : value && typeof value === 'object' && 'start' in value && 'end' in value ? [issueTime(value.start),issueTime(value.end)].filter(Boolean).join(' – ') : ''
-  return <><header className="work-heading"><div><p>Schedule review</p><h1>Adaptive Replanning</h1></div></header>
-    <div className="replan-workbench">
-      <aside className="replan-issues"><h2>Schedule signals</h2>
-        <details open={!!conflicts.length}><summary>Overlapping sessions <Badge tone="warning">{conflicts.length}</Badge></summary>{conflicts.length ? <ul className="signal-list">{conflicts.map(({ first, second }) => <li key={first.id + second.id}><strong>{first.title} / {second.title}</strong><Link className="text-link" to={`/planner?date=${first.date}&edit=${first.id}`}>{shortDate(first.date)} · Review overlap</Link></li>)}</ul> : <p className="muted">No overlapping sessions.</p>}</details>
-        <details open={!!missed.length}><summary>Missed sessions <Badge>{missed.length}</Badge></summary>{missed.length ? <ul className="signal-list">{missed.map(item => <li key={item.id}><Link className="text-link" to={`/planner?date=${item.date}&edit=${item.id}`}>{item.title}</Link><small>{shortDate(item.date)} · {clock(item.start)}</small></li>)}</ul> : <p className="muted">No sessions marked missed.</p>}</details>
-        <details open><summary>Recorded changes <Badge>{open.length}</Badge></summary>
-          <button className="btn secondary" disabled={planningBusy} onClick={() => { void checkIssues().catch(error => notify(errorMessage(error))) }}>Check overdue deadlines</button>
-          {issues.length ? <ul className="signal-list">{issues.map(issue => <li key={issue.id}>
-            <strong>{issue.details.title}</strong><small>{issue.kind.toLowerCase().replaceAll('_', ' ')} · {new Date(issue.createdAt).toLocaleString('en-IN', { timeZone: zone })}</small>
-            {(issueValue(issue.details.before) || issueValue(issue.details.after)) && <small>{[issueValue(issue.details.before), issueValue(issue.details.after)].filter(Boolean).join(' → ')}</small>}
-            {issue.resolvedAt ? <Badge>Acknowledged</Badge> : <button className="text-link" disabled={planningBusy} onClick={() => { void acknowledgeIssue(issue.id).catch(error => notify(errorMessage(error))) }}>Acknowledge</button>}
-          </li>)}</ul> : <p className="muted">No planning changes recorded.</p>}
-          <Link className="text-link" to="/settings?section=availability">Review study availability</Link></details>
-      </aside>
-      <div><PlanningAssistant kind="REPLAN" events={open.map(issue => issue.id)} />
-        <div className="replan-footer"><ShieldCheck size={17} /> Only verified changes can be approved.</div></div>
+  return <>
+    <header className="work-heading"><div><h1>Adjust your <em>plan</em></h1><p>Tell us what changed. Review new times before you accept them.</p></div>
+      <Link className="btn secondary" to="/advisor?change=1"><MessagesSquare size={17}/>Describe a change</Link></header>
+    <div className="change-choices">{options.map(({label,icon:Icon,...fields})=>
+      <button key={label} onClick={()=>setDraft(fields)}><Icon size={22}/><span>{label}</span><ArrowUpRight size={16}/></button>)}</div>
+    <div className="review-grid">
+      <section className="sheet change-inbox">
+        <div className="section-line"><h2>{history?'Past changes':'What changed'} · {list.length}</h2>
+          <button className="text-link" onClick={()=>showHistory(!history)}><History size={15}/>{history?'Back to new':'History'}</button></div>
+        {!list.length && <div className="clear-inbox"><CircleCheck size={30}/>
+          <strong>{history?'No past changes':'No new changes'}</strong>
+          {!history && <p>Choose an option above to update your schedule.</p>}</div>}
+        {list.map(issue=><article key={issue.id}>
+          <small>{changeNames[issue.kind] || issue.kind.toLowerCase().replaceAll('_',' ')} · {issueTime(issue.createdAt)}</small>
+          <strong>{issue.details.title}</strong>
+          <p>{[issueValue(issue.details.before),issueValue(issue.details.after)].filter(Boolean).join(' → ')}</p>
+          {!history && <button className="text-link" disabled={planningBusy} onClick={()=>void acknowledgeIssue(issue.id).catch(e=>notify(errorMessage(e)))}>Mark as handled</button>}
+        </article>)}
+        {!history && <button className="btn secondary" disabled={planningBusy || uiPreview} onClick={()=>void checkIssues().then(()=>notify('Deadlines checked')).catch(e=>notify(errorMessage(e)))}>Check for overdue tasks</button>}
+        {!!conflicts.length && <div><h3>At the same time</h3>{conflicts.map(({first,second})=>
+          <Link key={first.id+'-'+second.id} className="inbox-link" to={'/planner?date='+first.date+'&edit='+first.id}>
+            {shortDate(first.date)} · {first.title} and {second.title}<ArrowUpRight size={16}/></Link>)}</div>}
+        {!!missed.length && <details><summary>Missed sessions ({missed.length})</summary>{missed.map(s=>
+          <Link className="inbox-link" key={s.id} to={'/planner?date='+s.date+'&edit='+s.id}>{s.title} · {shortDate(s.date)} at {clock(s.start)}<ArrowUpRight size={16}/></Link>)}</details>}
+        <Link className="inbox-link" to="/settings?section=availability">Change my study hours<ArrowUpRight size={16}/></Link>
+      </section>
+      <section className="sheet review-plan">
+        <h2><Sparkles size={18}/> Suggested changes</h2>
+        <PlanningAssistant kind="REPLAN" events={open.map(issue=>issue.id)} revision={revision}/>
+      </section>
     </div>
+    {draft && <Dialog title="Update my plan" onClose={()=>setDraft(undefined)}>
+      <ConstraintForm draft={draft} onSaved={()=>{setDraft(undefined); showHistory(false); refresh(v=>v+1);notify('Update saved')}}/>
+    </Dialog>}
   </>
 }

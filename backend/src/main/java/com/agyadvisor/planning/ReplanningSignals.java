@@ -25,6 +25,18 @@ class ReplanningSignals {
         this.client=client;
     }
 
+    // A late session is awaiting confirmation. Never infer a missed lesson from inactivity.
+    @Scheduled(fixedDelay=30000, initialDelay=1000)
+    void reconcile() {
+        if(!repo.hasColumn("study_sessions","unconfirmed_at")) return;
+        repo.jdbc().update("""
+            UPDATE study_sessions SET unconfirmed_at=UTC_TIMESTAMP(6)
+            WHERE status IN ('SCHEDULED','IN_PROGRESS') AND category<>'BREAK'
+              AND unconfirmed_at IS NULL AND ends_at<=UTC_TIMESTAMP(6) AND created_at>=?
+            ORDER BY ends_at LIMIT 500
+            """,jobs.scanSince());
+    }
+
     @Scheduled(fixedDelay=60000)
     void extendHorizons() {
         if(!repo.hasColumn("study_sessions","planning_source")) return;
@@ -84,7 +96,7 @@ class ReplanningSignals {
                          AND JSON_CONTAINS(JSON_EXTRACT(IF(JSON_VALID(r.instructions),r.instructions,'{}'),
                              '$.parameters.eventIds'),JSON_QUOTE(CAST(i.id AS CHAR)))))))
 
-                AND (i.kind IN ('MISSED_SESSION','PARTIAL_SESSION','SESSION_CANCELLED','MILESTONE_COMPLETED','CAREER_CHANGED') OR
+                AND (i.kind IN ('MISSED_SESSION','PARTIAL_SESSION','SESSION_CANCELLED','MILESTONE_COMPLETED','CAREER_CHANGED','SESSION_RESCHEDULED','NEW_ASSIGNMENT','URGENT_TASK','SUBJECT_REQUIREMENTS','COMMITMENT_ADDED','DEADLINE_CHANGED') OR
                     EXISTS (SELECT 1 FROM study_sessions s WHERE s.user_id=i.user_id AND s.status='SCHEDULED'
                         AND s.starts_at>UTC_TIMESTAMP(6)))
                 ORDER BY i.created_at,i.id LIMIT 200

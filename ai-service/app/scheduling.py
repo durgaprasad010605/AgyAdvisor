@@ -16,7 +16,7 @@ from .schemas import Change, Context, Parameters, ProposedSession, Reference, Un
 DAY = timedelta(days=1)
 MINUTE = timedelta(minutes=1)
 ACTIVE_TASKS = {"To do", "In progress"}
-INACTIVE_SESSIONS = {"Missed", "Cancelled"}
+INACTIVE_SESSIONS = {"Missed", "Cancelled", "Deferred", "Needs revision"}
 PRIORITIES = {"Low": 1, "Normal": 2, "High": 3}
 WEEKDAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
 
@@ -217,7 +217,7 @@ def work_catalog(context: Context) -> list[Work]:
     )
     work.extend(subject_workload(context)[0])
     work.extend(
-        Work(Reference(kind="topic", id=topic.id), topic.title, max(0, standard-attributed[f"topic:{topic.id}"]), subject.priority, "Revision", subject_id=subject.id)
+        Work(Reference(kind="topic", id=topic.id), topic.title, max(0, (topic.details.minutes if topic.details else 30)-attributed[f"topic:{topic.id}"]), subject.priority, "Revision", subject_id=subject.id)
         for subject in context.subjects if not subject.requirement for unit in subject.units for topic in unit.topics if not topic.complete
     )
     work.extend(
@@ -389,6 +389,9 @@ def allocate(context: Context, parameters: Parameters, work: list[Work], ranking
                 continue
             max_length = min(desired, item.minutes, limit)
             sizes = {max_length, min(15, max_length)}
+            # A partial check-in may leave a non-grid remainder across several slots.
+            if item.minutes % max_length:
+                sizes.add(item.minutes % max_length)
             if max_length > 30:
                 sizes.add(30)
             for length in ([item.block_minutes] if item.block_minutes else sorted(sizes)):

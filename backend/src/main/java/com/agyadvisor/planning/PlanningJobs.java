@@ -115,10 +115,19 @@ class PlanningJobs {
                 var ids=input.eventIds()==null?List.<String>of():input.eventIds().stream().distinct().sorted().toList();
                 if(ids.isEmpty() || !context.openIssues().stream().map(WorkspaceData.Issue::id).toList().containsAll(ids))
                     throw new ResponseStatusException(CONFLICT,"Select current unresolved schedule signals");
+                // Include the unresolved causes of a superseded proposal in the next combined analysis.
+                var merged=new LinkedHashSet<>(ids);
+                var older=db.queryForList("""
+                    SELECT r.instructions FROM planning_requests r JOIN plan_proposals p ON p.request_id=r.id AND p.user_id=r.user_id
+                    WHERE r.user_id=? AND r.kind='REPLAN' AND p.status='PENDING'
+                    """,String.class,user);
+                var open=context.openIssues().stream().map(WorkspaceData.Issue::id).collect(java.util.stream.Collectors.toSet());
+                for(var prior:older) for(var event:parse(prior).path("parameters").path("eventIds"))
+                    if(open.contains(event.asText()) && merged.size()<30) merged.add(event.asText());
                 var careerIds=context.openIssues().stream().filter(issue->issue.kind().equals("CAREER_CHANGED") && ids.contains(issue.id()))
                         .map(WorkspaceData.Issue::id).sorted().toList();
                 boolean hasExistingRoadmap=context.milestones().stream().anyMatch(milestone->"advisor".equals(milestone.origin()));
-                params.set("eventIds",json.valueToTree(careerIds.isEmpty() || !hasExistingRoadmap?ids:careerIds));
+                params.set("eventIds",json.valueToTree(careerIds.isEmpty() || !hasExistingRoadmap?merged:careerIds));
                 var prior=db.queryForList("""
                     SELECT r.id FROM planning_requests r JOIN plan_proposals p ON p.user_id=r.user_id AND p.request_id=r.id
                     WHERE r.user_id=? AND r.kind='REPLAN' AND p.status='PENDING'
@@ -211,6 +220,8 @@ class PlanningJobs {
             tx.executeWithoutResult(status->{
                 lock(user);
                 if (proposal.isObject()) checkRevision(workspace.context(user), proposal);
+                else if(kind==Kind.REPLAN && !workspace.context(user).revision().equals(context.revision()))
+                    throw new ResponseStatusException(CONFLICT,"Workspace changed while analyzing progress.");
                 if(db.update("""
                     UPDATE planning_requests SET status='SUCCEEDED',execution_finished_at=UTC_TIMESTAMP(6),
                     instructions=JSON_SET(instructions,'$.result',CAST(? AS JSON)) WHERE user_id=? AND id=? AND status='RUNNING'
@@ -219,6 +230,12 @@ class PlanningJobs {
                         SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
                         AND table_name='scheduling_issues' AND column_name='analyzed_at'
                         """,Integer.class)>0) {
+                    db.update("""
+                        UPDATE plan_proposals p JOIN planning_requests r ON r.id=p.request_id AND r.user_id=p.user_id
+                        SET p.status='SUPERSEDED',p.decided_at=UTC_TIMESTAMP(6)
+                        WHERE r.user_id=? AND r.kind='REPLAN' AND p.status='PENDING'
+                          AND JSON_UNQUOTE(JSON_EXTRACT(p.recommendations,'$.proposal.contextRevision'))<>?
+                        """,user,context.revision());
                     for(var event:params.path("eventIds"))
                         db.update("UPDATE scheduling_issues SET analyzed_at=UTC_TIMESTAMP(6) WHERE user_id=? AND id=?",user,event.asText());
                 }

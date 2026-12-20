@@ -1,7 +1,7 @@
 import { SessionDrawer } from '../components/Learning'
 import { useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { ChoiceTabs } from '../components/ui'
 import { EventEditor } from '../components/planning-ui'
@@ -26,7 +26,8 @@ export function CalendarPage() {
   const initial = params.get('date') ?? today
   const [selected, select] = useState(isNaN(fromKey(initial).valueOf()) ? today : initial)
   const [cursor, setCursor] = useState(selected)
-  const [view, setView] = useState<'Month' | 'Week' | 'Day'>(() => matchMedia('(max-width: 530px)').matches ? 'Day' : 'Week')
+  const [view, setView] = useState<'Month' | 'Week' | 'Day'>(() => 'Month')
+  const [filters,showFilters]=useState(false)
   const [visible, setVisible] = useState<(typeof categories[number])[]>([...categories])
   const [edit, setEdit] = useState(params.get('edit') ?? (location.state?.create ? 'new' : ''))
   const source = planning.events.find(item => item.id === edit)
@@ -45,7 +46,7 @@ export function CalendarPage() {
     return item.category==='Study'?'Academic':'Deadline'
   }
   const [topicFilter,filterTopic]=useState('')
-  const items=all.filter(item=>visible.includes(tone(item)) && (!topicFilter.trim() || item.title.toLowerCase().includes(topicFilter.trim().toLowerCase()))).map(item=>({...item,title:(item.origin==='session' && sessions.get(item.id)?.complete?(sessions.get(item.id)?.partial?'◐ ':'✓ '):'')+item.title}))
+  const items=all.filter(item=>visible.includes(tone(item)) && (!topicFilter.trim() || item.title.toLowerCase().includes(topicFilter.trim().toLowerCase()))).map(item=>({...item,title:(item.origin==='session' && sessions.get(item.id)?.blockedBy?.length?'Blocked · ':item.origin==='session' && sessions.get(item.id)?.complete?(sessions.get(item.id)?.partial?'◐ ':'✓ '):'')+item.title}))
   const week=view==='Day'?[selected]:weekKeys(cursor)
   const month = cursor.slice(0, 7)
   const monthDays = calendarDates(fromKey(cursor), false).map(dateKey)
@@ -72,11 +73,21 @@ export function CalendarPage() {
     </li>)}</ul>
   }
   return <>
-    <header className="work-heading"><div><p>Academic calendar</p><h1>Calendar</h1></div><button className="btn primary" onClick={() => setEdit('new')}><Plus size={16} /> Add event</button></header>
-    <div className="calendar-board">
+    <header className="work-heading">
+      <div className="calendar-date"><h1>{titleDate(cursor, { month: 'long' })} <em>{titleDate(cursor,{year:'numeric'})}</em></h1>
+        <button className="icon-btn" aria-label="Previous period" onClick={()=>move(-1)}><ChevronLeft size={18}/></button>
+        <button className="icon-btn" aria-label="Next period" onClick={()=>move(1)}><ChevronRight size={18}/></button>
+      </div>
+      <div className="action-line"><button className="btn secondary" onClick={()=>choose(today)}>Today</button>
+        <button className="btn primary" onClick={()=>setEdit('new')}><Plus size={16}/>Add event</button></div>
+    </header>
+    <div className="section-line">
+      <ChoiceTabs label="Calendar view" choices={['Month','Week','Day']} value={view} onChange={setView}/>
+      <button className="text-link action-line" aria-expanded={filters} onClick={()=>showFilters(!filters)}><SlidersHorizontal size={16}/>{topicFilter || visible.length!==categories.length?'Filters on':'Filter'}</button>
+    </div>
+    <div className="calendar-spread">
       <section className="schedule-surface academic-calendar">
-        <div className="work-toolbar calendar-toolbar"><div className="date-nav"><button className="icon-btn" aria-label="Previous period" onClick={() => move(-1)}><ChevronLeft size={18} /></button><h2>{titleDate(cursor, { month: 'long', year: 'numeric' })}</h2><button className="icon-btn" aria-label="Next period" onClick={() => move(1)}><ChevronRight size={18} /></button><button className="btn secondary" onClick={() => choose(today)}>Today</button></div><ChoiceTabs label="Calendar view" choices={['Month','Week','Day']} value={view} onChange={setView} /></div>
-        <div className="calendar-visibility" aria-label="Calendar filters"><input type="search" aria-label="Filter calendar topics" placeholder="Find a topic" value={topicFilter} onChange={e=>filterTopic(e.target.value)}/><input type="date" aria-label="Calendar date" value={selected} onChange={event => { if (event.target.value) choose(event.target.value) }} />{categories.map(category => <label className="check-label" data-kind={category} key={category}><input type="checkbox" checked={visible.includes(category)} onChange={event => setVisible(event.target.checked ? [...visible, category] : visible.filter(item => item !== category))} />{category}</label>)}</div>
+        {filters && <div className="calendar-visibility" aria-label="Calendar filters"><input type="search" aria-label="Filter calendar topics" placeholder="Find a topic" value={topicFilter} onChange={e=>filterTopic(e.target.value)}/><input type="date" aria-label="Calendar date" value={selected} onChange={event => { if (event.target.value) choose(event.target.value) }} />{categories.map(category => <label className="check-label" data-kind={category} key={category}><input type="checkbox" checked={visible.includes(category)} onChange={event => setVisible(event.target.checked ? [...visible, category] : visible.filter(item => item !== category))} />{category==='Fixed'?'Other':category}</label>)}<button className="text-link" onClick={()=>{filterTopic('');setVisible([...categories])}}>Reset</button></div>}
         {view === 'Month' && <motion.div key={month} className="month-grid" initial={{ opacity: .6, x: 5 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: .18 }}>
           {weekdays.map(day => <div className="month-weekday" key={day}>{day.slice(0, 3)}</div>)}
           {monthDays.map(day => { const events = items.filter(item => item.date === day); return <button key={day} className="month-day" data-outside={!day.startsWith(month)} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined} aria-label={`${titleDate(day, {dateStyle: 'long'})}, ${events.length} events`} onClick={() => choose(day)}><span>{fromKey(day).getUTCDate()}</span><div>
@@ -89,9 +100,9 @@ export function CalendarPage() {
           <ScheduleTimeline days={week} from={from} until={until} blocks={timed.map(item => ({ ...item, category:tone(item), id: itemKey(item), start: item.start!, end: item.end ?? Math.min(1440, item.start! + 30) }))}
             select={block => { const item = timed.find(record => itemKey(record) === block.id); if (item) open(item) }} /></motion.div>}
       </section>
-      <aside className="schedule-context"><h2>{titleDate(selected, { weekday: 'long', month: 'short', day: 'numeric' })}</h2>
+      <aside className="day-agenda sheet"><div className="section-line"><h2>{titleDate(selected, { weekday: 'long', month: 'short', day: 'numeric' })}</h2>
+        <button className="text-link" onClick={()=>setEdit('new')}>+ Add event</button></div>
         {ordered.length ? agendaList(ordered) : <p className="muted">Nothing scheduled for this date.</p>}
-        <button className="btn secondary" onClick={() => setEdit('new')}>Add event on {shortDate(selected)}</button>
       </aside>
     </div>
     {session && <SessionDrawer session={session} close={()=>show('')}/>}

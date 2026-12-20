@@ -15,7 +15,9 @@ final class WorkspaceData {
 
     record Details(@Min(5) @Max(720) int minutes, @Size(max=64) String fingerprint,
                    @Min(1) Integer page, @Size(max=500) String original, @Size(max=120) String regulation,
-                   @Size(max=12) List<@NotBlank @Size(max=160) String> subtopics, boolean practice, boolean revision) {}
+                   @Size(max=12) List<@NotBlank @Size(max=160) String> subtopics, boolean practice, boolean revision,
+                   @Size(max=24) List<@NotBlank @Size(max=40) String> requires,
+                   @Size(max=24) List<@NotBlank @Size(max=40) String> recommended) {}
     record Topic(@Size(max = 40) String id, @NotBlank @Size(max = 160) String title, boolean complete, @Valid Details details) {}
     record Unit(@Size(max = 40) String id, @NotBlank @Size(max = 160) String title,
                 @NotNull @Size(max = 250) List<@NotNull @Valid Topic> topics) {}
@@ -42,7 +44,22 @@ final class WorkspaceData {
                    String taskId, String subjectId, String milestoneId, String priority, String status,
                    @Size(max = 4000) String notes, @Min(0) @Max(1440) Integer actualMinutes,
                    boolean overrideWindow, boolean complete, String completedOn, String source,
-                   Integer plannedMinutes, boolean partial, String planningSource) {}
+                   Integer plannedMinutes, boolean partial, String planningSource,
+                   com.fasterxml.jackson.databind.JsonNode feedback, List<String> blockedBy) {
+        Session gated(List<String> blockers) {
+            return new Session(id,title,date,start,end,category,taskId,subjectId,milestoneId,priority,status,notes,
+                    actualMinutes,overrideWindow,complete,completedOn,source,plannedMinutes,partial,planningSource,feedback,blockers);
+        }
+        int credit() {
+            if(!complete || actualMinutes==null) return 0;
+            return feedback==null ? actualMinutes : feedback.path("credit").asInt(actualMinutes);
+        }
+        String activity() {
+            if(planningSource==null) return "";
+            if(!planningSource.contains("#")) return planningSource.startsWith("topic:") ? planningSource.substring(6) : "";
+            return planningSource.substring(planningSource.indexOf('#')+1);
+        }
+    }
     record Event(String id, @NotBlank @Size(max = 160) String title, @NotNull LocalDate date,
                  @Min(0) @Max(1439) Integer start, @Min(0) @Max(1439) Integer end,
                  boolean endsNextDay, @NotBlank String category, String subjectId,

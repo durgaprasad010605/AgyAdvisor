@@ -144,7 +144,9 @@ class WorkspaceMySqlTest {
         assertEquals("PENDING",entry.path("decision").asText(),entry.toString());
         assertTrue(call(other.cookie(),"GET","/ai?kind=STUDY_PLAN",null,200).isEmpty());
         call(other.cookie(),"POST","/ai/"+id+"/approve",null,404);
-        var proposed=entry.path("result").path("proposal").path("changes").get(0).get("session");
+        // The solver can now place a short final remainder immediately after the first block.
+        var blocks=entry.path("result").path("proposal").path("changes");
+        var proposed=blocks.get(blocks.size()-1).get("session");
         var start=java.time.OffsetDateTime.parse(proposed.get("startsAt").asText());
         var timing=json.createObjectNode().put("sessionId",proposed.get("id").asText());
         timing.put("startsAt",start.minusDays(2).toString());

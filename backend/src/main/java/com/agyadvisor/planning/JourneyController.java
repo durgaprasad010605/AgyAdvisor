@@ -18,7 +18,9 @@ import java.util.UUID;
 class JourneyController {
     record SubjectInput(@NotNull @Valid WorkspaceData.Subject subject, LocalDate exam) {}
     record Setup(@NotNull UUID key,@NotEmpty @Size(max=30) List<@NotNull @Valid SubjectInput> subjects) {}
-    record Feedback(@NotBlank String outcome, Integer minutes, @Size(max=400) String reason) {}
+    record Feedback(@NotBlank String outcome, Integer minutes, @Size(max=400) String reason,
+                    @Size(max=12) List<@NotBlank @Size(max=160) String> known,
+                    @Size(max=160) String difficulty, @Min(1) @Max(99) Integer percent) {}
     record BatchFeedback(@NotEmpty @Size(max=50) List<@NotNull @Positive Long> sessionIds) {}
     record Commitment(@NotBlank @Size(max=160) String title,@NotNull LocalDate startDate,@NotNull LocalDate endDate,
                       @Min(0) @Max(1439) int start,@Min(1) @Max(1440) int end,

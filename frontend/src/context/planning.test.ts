@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { careerPath, currentMilestone, type Milestone, calendarItems, initialPlanning, removePlanning, sessionConflicts, syllabus, type Planning, type Session, type Subject } from './planning'
+import { canCheckIn, careerPath, currentMilestone, type Milestone, calendarItems, initialPlanning, removePlanning, sessionConflicts, syllabus, type Planning, type Session, type Subject } from './planning'
 
 const day = '2026-12-04'
 const session: Session = { id: 's1', title: 'Study', date: day, start: 540, end: 600, subjectId: 'course', taskId: 'task', complete: false, category: 'Academic' }
@@ -8,6 +8,17 @@ const subject: Subject = { id: 'course', title: 'Course', code: '', semester: ''
 ] }] }
 
 describe('planning projections', () => {
+  it('allows a check-in only after the session ends in the student’s local time', () => {
+    const planned: Session = { ...session, status: 'Scheduled', complete: false }
+    expect(canCheckIn(planned, day, planned.end-1)).toBe(false)
+    expect(canCheckIn(planned, day, planned.end)).toBe(true)
+    expect(canCheckIn(planned, '2026-12-05', 0)).toBe(true)
+    expect(canCheckIn(planned, '2026-12-03', 1439)).toBe(false)
+    expect(canCheckIn({ ...planned, category: 'Break' }, day, planned.end)).toBe(false)
+    expect(canCheckIn({ ...planned, complete: true }, day, planned.end)).toBe(false)
+    expect(canCheckIn({ ...planned, status: 'Cancelled' }, day, planned.end)).toBe(false)
+  })
+
   it('calculates progress from topic completion', () => {
     expect(syllabus(subject)).toEqual({ total: 2, done: 1 })
   })

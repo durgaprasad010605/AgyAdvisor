@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .journey import journey_context, retirement_candidates, transition_cancellations, transition_trigger
 from .replanning import cancellation_targets, missed_work, move_targets, trigger_issues
+from .dependencies import Dependencies, released_context
 from .schemas import Context, Finding, Proposal, Request, Verification
 from .scheduling import (
     ACTIVE_TASKS, DAY, MINUTE, WEEKDAYS, Commitment, commitments, dates, effective_horizon,
@@ -156,7 +157,15 @@ def schedule(request: Request, proposal: Proposal, issue, warnings: list[Finding
     task_map = {task.id: task for task in context.tasks}
     subjects = {subject.id for subject in context.subjects}
     milestone_map = {milestone.id: milestone for milestone in context.milestones}
-    work = {item.key: item for item in work_catalog(context)}
+    graph=Dependencies(context)
+    if graph.invalid:
+        issue("dependency_graph","Resolve invalid prerequisite references and cycles before scheduling.")
+    released=graph.release(request) if proposal.type=="replan" and not (proposal.milestones or proposal.retired_milestone_ids) else set()
+    actual={c.source_session_id for c in proposal.changes if c.operation=="CANCEL"}
+    if not released <= actual:
+        issue("stale_dependency","Recalculate all downstream bookings affected by missed learning.")
+    graph.verify_order(context,proposal,issue)
+    work = {item.key: item for item in work_catalog(released_context(context,released))}
     targeted = set()
     cancellable = set()
     if proposal.type == "replan":
@@ -164,7 +173,7 @@ def schedule(request: Request, proposal: Proposal, issue, warnings: list[Finding
         if not proposal.event_ids or set(proposal.event_ids) != set(parameters.event_ids) or not set(proposal.event_ids) <= known_events:
             issue("replan_events", "Replanning requires valid unresolved triggering events.")
         targeted = move_targets(request)
-        cancellable = transition if proposal.milestones or proposal.retired_milestone_ids else cancellation_targets(request)
+        cancellable = transition if proposal.milestones or proposal.retired_milestone_ids else cancellation_targets(request) | released
         work.update({item.key: item for item in missed_work(request)})
     elif proposal.event_ids:
         issue("unexpected_events", "A daily study plan cannot declare replanning events.")
@@ -213,7 +222,7 @@ def schedule(request: Request, proposal: Proposal, issue, warnings: list[Finding
                 deadline = min([requirement.target, *exams])
                 day_key = (session.subject_id, session.date)
                 competing = any(item.id != key and item.date == session.date and item.subject_id == session.subject_id
-                                and not item.task_id and not item.milestone_id and item.status not in {"Missed","Cancelled"}
+                                and not item.task_id and not item.milestone_id and item.status not in {"Missed","Cancelled","Deferred","Needs revision"}
                                 for item in context.sessions)
                 if (session.date > deadline or (requirement.earliest and session.date < requirement.earliest)
                         or day_key in subject_days or competing):

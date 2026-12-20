@@ -233,6 +233,133 @@ class MySqlWorkflowTest {
                 """.formatted(day.plusDays(20)),true).statusCode());
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named="RUN_STAGE5",matches="true")
+    void reconcilesPrerequisitesAcrossRestart() throws Exception {
+        var day=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        var name="stage5_"+UUID.randomUUID().toString().substring(0,8);
+        long user;
+        String root,academic;
+        try(var server=start()) {
+            var db=server.getBean(JdbcTemplate.class);
+            var c=new Client(server);
+            assertEquals(201,c.call("POST","/auth/register",registration(name),true).statusCode());
+            user=db.queryForObject("SELECT id FROM users WHERE username=?",Long.class,name);
+            c.read(c.call("PUT","/me/academic","""
+                {"university":"Test University","college":"Engineering","degree":"B.Tech","branch":"Computer Science","year":3,"semester":5}
+                """,true));
+            c.read(c.call("PUT","/me/career","""
+                {"interests":["Web Development"],"primary":"Web Development","role":"Java Full Stack Developer"}
+                """,true));
+            c.read(c.call("PUT","/me/skills","""
+                {"items":[],"startingFromScratch":true,"languages":"","experience":"","improvements":""}
+                """,true));
+            c.read(c.call("PUT","/me/availability","""
+                {"days":{"MONDAY":120,"TUESDAY":120,"WEDNESDAY":120,"THURSDAY":120,"FRIDAY":120,"SATURDAY":120,"SUNDAY":120},
+                 "preferredTime":"MORNING","sessionMinutes":30,"breakMinutes":0,"academicShare":50}
+                """,true));
+            c.read(c.call("PUT","/me/goals","""
+                {"shortTerm":"Pass exams","longTerm":"Develop software","timeline":"After graduation","learning":"Projects","requirements":""}
+                """,true));
+            c.read(c.call("POST","/me/onboarding/complete",null,true));
+            // Seed only a synthetic inventory. The normal workflow must solve, verify and approve every booking.
+            db.update("INSERT INTO career_goals(user_id,title) VALUES(?,'Web Development')",user);
+            db.update("INSERT INTO career_roadmaps(user_id,goal_id,title,origin) SELECT ?,MAX(id),'Java Full Stack Developer','ADVISOR' FROM career_goals WHERE user_id=?",user,user);
+            var lessons=json.createArrayNode();
+            var titles=java.util.List.of("Java classes","Constructors","Inheritance","Accessible HTML");
+            for(int i=0;i<titles.size();i++) {
+                var l=lessons.addObject().put("activityId","java-"+i).put("title",titles.get(i)).put("minutes",30)
+                        .put("phase","Java Full Stack").put("module",i==3?"Frontend":"Java OOP").put("topic",titles.get(i))
+                        .put("subtopic",titles.get(i)).put("exercise","Build a working example").put("objective","Apply "+titles.get(i))
+                        .put("criteria","Pass two test cases").put("outcome","Tested example");
+                l.putArray("concepts").add(titles.get(i)).add("Practice");
+                if(i==1||i==2) l.putArray("requires").add("java-"+(i-1));
+            }
+            db.update("""
+                INSERT INTO roadmap_milestones(user_id,roadmap_id,position,title,estimated_minutes,status,practice_activities,due_date)
+                SELECT ?,MAX(id),1,'Java Full Stack',120,'CURRENT',?,? FROM career_roadmaps WHERE user_id=?
+                """,user,lessons.toString(),day.plusDays(12),user);
+            c.read(c.call("POST","/workspace/journey","""
+                {"key":"%s","subjects":[{"subject":{"title":"Database Systems","priority":"High","units":[
+                {"title":"SQL","topics":[{"title":"Joins"},{"title":"Indexes"}]}],
+                "requirement":{"days":2,"minutes":30,"target":"%s"}},"exam":"%s"}]}
+                """.formatted(UUID.randomUUID(),day.plusDays(5),day.plusDays(6)),true));
+            approvePending(c,"JOURNEY");
+            root=sessionId(c,"Java classes");
+            academic=sessionId(c,"Joins");
+            age(db,user,root,2,8);
+            age(db,user,academic,2,9);
+        }
+        try(var server=start()) {
+            var db=server.getBean(JdbcTemplate.class);
+            var c=new Client(server);
+            c.read(c.call("POST","/auth/login",login(name,PASSWORD),true));
+            for(int i=0;i<70;i++) {
+                if(db.queryForObject("SELECT COUNT(*) FROM study_sessions WHERE user_id=? AND status='SCHEDULED' AND unconfirmed_at IS NOT NULL",Integer.class,user)==2) break;
+                Thread.sleep(500);
+            }
+            assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM study_sessions WHERE user_id=? AND status='SCHEDULED' AND unconfirmed_at IS NOT NULL",Integer.class,user));
+            var independent=sessionId(c,"Accessible HTML");
+            c.read(c.call("POST","/workspace/journey/check-in/"+root,"{\"outcome\":\"missed\"}",true));
+            c.read(c.call("POST","/workspace/journey/check-in/"+academic,"{\"outcome\":\"outside\"}",true));
+            var revision=approvePending(c,"REPLAN");
+            assertEquals(2,revision.at("/result/impact/blockedActivities").size());
+            assertEquals(independent,sessionId(c,"Accessible HTML"));
+            assertEquals("COMPLETED",db.queryForObject("SELECT status FROM study_sessions WHERE user_id=? AND id=?",String.class,user,academic));
+            var retry=sessionId(c,"Java classes");
+            age(db,user,retry,1,8);
+            c.read(c.call("POST","/workspace/journey/check-in/"+retry,"""
+                {"outcome":"partial","minutes":12,"known":["Java classes"]}
+                """,true));
+            c.read(c.call("POST","/workspace/tasks","""
+                {"title":"Urgent lab","priority":"High","category":"Assignment","effort":30,"status":"To do","date":"%s"}
+                """.formatted(day.plusDays(2)),true));
+            var combined=approvePending(c,"REPLAN");
+            assertTrue(combined.at("/result/proposal/eventIds").size()>=2);
+            assertTrue(combined.at("/result/proposal/changes").findValuesAsText("title").contains("Urgent lab"));
+            var remaining=sessionId(c,"Java classes");
+            assertEquals(18,db.queryForObject("SELECT TIMESTAMPDIFF(MINUTE,starts_at,ends_at) FROM study_sessions WHERE user_id=? AND id=?",Integer.class,user,remaining));
+            assertFalse(session(c,"Constructors").path("blockedBy").isEmpty());
+            age(db,user,remaining,1,12);
+            c.read(c.call("POST","/workspace/journey/check-in/"+remaining,"{\"outcome\":\"completed\"}",true));
+            assertTrue(session(c,"Constructors").path("blockedBy").isEmpty());
+            assertFalse(session(c,"Inheritance").path("blockedBy").isEmpty());
+            assertEquals(independent,sessionId(c,"Accessible HTML"));
+            assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM study_sessions WHERE user_id=? AND actual_minutes=12 AND JSON_LENGTH(learning_feedback,'$.known')=1",Integer.class,user));
+        }
+    }
+
+    private void age(JdbcTemplate db,long user,String id,int days,int hour) {
+        var time=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).minusDays(days).atTime(hour,0).minusMinutes(330);
+        assertEquals(1,db.update("""
+            UPDATE study_sessions SET ends_at=TIMESTAMPADD(MINUTE,TIMESTAMPDIFF(MINUTE,starts_at,ends_at),?),starts_at=?
+            WHERE user_id=? AND id=? AND status='SCHEDULED'
+            """,time,time,user,id));
+    }
+
+    private JsonNode session(Client c,String title) throws Exception {
+        for(var s:c.get("/workspace").path("sessions")) if(title.equals(s.path("title").asText()) && "Scheduled".equals(s.path("status").asText())) return s;
+        throw new AssertionError("Missing "+title);
+    }
+
+    private String sessionId(Client c,String title) throws Exception { return session(c,title).path("id").asText(); }
+
+    private JsonNode approvePending(Client c,String kind) throws Exception {
+        JsonNode item=null;
+        for(int i=0;i<150;i++) {
+            item=c.get("/workspace/ai?kind="+kind).path(0);
+            if("FAILED".equals(item.path("status").asText())) fail(item.path("error").asText());
+            if("PENDING".equals(item.path("decision").asText())) {
+                assertTrue(item.at("/result/verification/valid").asBoolean());
+                var saved=c.call("POST","/workspace/ai/"+item.path("id").asText()+"/approve",null,true);
+                assertEquals(204,saved.statusCode(),saved.body());
+                return item;
+            }
+            Thread.sleep(400);
+        }
+        throw new AssertionError("No pending "+kind+" "+item.path("result").path("outcome")+" "+item.path("result").path("warnings"));
+    }
+
     private ServletWebServerApplicationContext start() {
         return (ServletWebServerApplicationContext) new SpringApplicationBuilder(AgyAdvisorApplication.class)
                 .run("--spring.profiles.active=application", "--server.port=0", "--app.secure-cookies=false", "--debug=false");

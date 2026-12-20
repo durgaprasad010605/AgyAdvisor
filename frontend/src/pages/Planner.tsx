@@ -1,15 +1,17 @@
-import { LearningTimeline, Metric, chronological, effort, recorded } from '../components/Learning'
+import { LearningTimeline, chronological, effort, recorded } from '../components/Learning'
+import { FocusTimer } from '../components/FocusTimer'
 import { PlanningAssistant } from '../components/PlanningAssistant'
 import { useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Timer, CheckCircle2, ChartPie } from 'lucide-react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Plus, Timer, GripHorizontal } from 'lucide-react'
 import { motion } from 'framer-motion'
-import { ChoiceTabs } from '../components/ui'
+import { ChoiceTabs, Dialog } from '../components/ui'
 import { ScheduleTimeline } from '../components/ScheduleTimeline'
 import { SessionEditor } from '../components/planning-ui'
 import { useWorkspace } from '../hooks/useWorkspace'
-import { calendarItems, clock, dateKey, duration, fromKey, sessionConflicts, shortDate, todayKey, weekKeys, type Session } from '../context/planning'
+import { calendarItems, clock, dateKey, duration, fromKey, sessionConflicts, todayKey, weekKeys, type Session } from '../context/planning'
 import { addDays } from '../utils/dates'
+import { uiPreview } from '../context/mode'
 import { weekdays } from '../types/profile'
 import { errorMessage } from '../services/api'
 
@@ -22,6 +24,8 @@ export function PlannerPage() {
   const initialDay = params.get('date') ?? today
   const [day, setDay] = useState(isNaN(fromKey(initialDay).valueOf()) ? today : initialDay)
   const [view, setView] = useState<'Day' | 'Week'>('Day')
+  const [arrange,setArrange]=useState(false)
+  const [focus,setFocus]=useState(false)
   const tools=params.has('plan')
   const setTools=(open:boolean)=>setParams(open?{plan:'1',date:day}:{date:day},{replace:true})
   const [editor, setEditor] = useState<{ id?: string; date: string; start: number } | null>(location.state?.create || params.has('task') ? { date: day, start: 540 } : null)
@@ -31,14 +35,16 @@ export function PlannerPage() {
   const selected = planning.sessions.find(session => session.id === editId)
   const task = planning.tasks.find(item => item.id === params.get('task'))
   const rows = planning.sessions.filter(s=>days.includes(s.date) && s.status!=='Cancelled').sort(chronological)
-  const study = rows.filter(s=>s.category!=='Break')
+  const study = rows.filter(s=>s.category!=='Break' && s.status!=='Deferred')
   const total=duration(study), done=recorded(study)
   const career=duration(study.filter(s=>s.category==='Career'))
   const availability=profile?.availability
   const conflictIds=new Set(sessionConflicts(rows).flatMap(pair=>[pair.first.id,pair.second.id]))
   const events=calendarItems(planning,true).filter(e=>days.includes(e.date) && e.origin==='event')
-  const from=Math.min(480,...rows.map(s=>Math.floor(s.start/60)*60))
-  const until=Math.max(1140,...rows.map(s=>Math.ceil(s.end/60)*60))
+  const capacity=days.reduce((n,d)=>n+(availability?.days[weekdays[(fromKey(d).getUTCDay()+6)%7]]||0),0)
+  const activeDate=fromKey(day).toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'})
+  const from=Math.min(rows.length?1440:480,...rows.map(s=>Math.floor(s.start/60)*60))
+  const until=Math.max(rows.length?0:1140,...rows.map(s=>Math.ceil(s.end/60)*60))
   function close() {
     setEditor(null)
     if (params.size) setParams({}, { replace: true })
@@ -50,11 +56,45 @@ export function PlannerPage() {
   const quickSave = (session: Session) => void save(session).catch(error => notify(errorMessage(error)))
   function move(amount: number) { setDay(dateKey(addDays(fromKey(day), amount))) }
   return <>
-    <header className="work-heading"><div><p>Study schedule</p><h1>Daily Study Planner</h1></div><div className="page-actions">
-      <button className="btn secondary" onClick={()=>setTools(!tools)} aria-expanded={tools}>Plan &amp; adjust</button>
-      <button className="btn primary" onClick={()=>setEditor({ date:day,start:540 })}><Plus/>Session</button></div></header>
-    {tools && <section className="tile"><PlanningAssistant kind="STUDY_PLAN" day={day}/>
-      <h2>Drag to adjust times</h2>
+    <header className="work-heading"><h1>Study planner</h1>
+      <div className="page-actions planner-actions">
+        <button aria-label="Focus" className="btn secondary" onClick={()=>setFocus(true)}><Timer size={17}/><span>Focus</span></button>
+        {!uiPreview && <button className="btn secondary" onClick={()=>setTools(true)}>Find time</button>}
+        <button className="btn primary" onClick={()=>setEditor({ date:day,start:540 })}><Plus size={16}/>Add session</button>
+      </div>
+    </header>
+    {tools && <Dialog className="plan-dialog" title="Find study time" onClose={()=>setTools(false)}>
+      <PlanningAssistant kind="STUDY_PLAN" day={day}/>
+    </Dialog>}
+    {focus && <Dialog title="Focus timer" className="focus-dialog" onClose={()=>setFocus(false)}><FocusTimer/></Dialog>}
+    <div className="planner-book sheet">
+      <div className="planner-index">
+        <div className="date-nav">
+          <button className="icon-btn" aria-label="Previous week" onClick={()=>move(-7)}><ChevronLeft size={18}/></button>
+          <strong>{activeDate}</strong>
+          <button className="icon-btn" aria-label="Next week" onClick={()=>move(7)}><ChevronRight size={18}/></button>
+        </div>
+        <div className="planner-week">{week.map((entry,index)=>{
+          const booked=planning.sessions.filter(s=>s.date===entry && s.status!=='Cancelled' && s.category!=='Break')
+          return <button key={entry} aria-current={entry===today?'date':undefined} aria-pressed={day===entry}
+            onClick={()=>{setDay(entry);setView('Day')}}>
+            <strong>{fromKey(entry).getUTCDate()}</strong><span>{weekdays[index][0]+weekdays[index].slice(1,3).toLowerCase()}</span>
+            <small>{booked.length?effort(duration(booked)):'Free'}</small>
+          </button>
+        })}</div>
+        <button className="text-link" onClick={()=>{setDay(today);setView('Day')}}>Back to today</button>
+      </div>
+      <div className="planner-paper content-stack">
+        <div className="section-line">
+          <ChoiceTabs label="Planner view" choices={['Day','Week']} value={view} onChange={setView}/>
+          <button className="text-link action-line" aria-pressed={arrange} onClick={()=>setArrange(!arrange)}><GripHorizontal size={16}/>{arrange?'Show agenda':'Drag to move'}</button>
+        </div>
+        <div className="study-totals">
+          <strong>{effort(total)} planned</strong><span>{effort(done)} studied</span><span>{effort(Math.max(0,total-done))} left</span>
+          <progress className="progress-bar" value={Math.min(total,done)} max={total||1} aria-label="Study time completed"/>
+        </div>
+        {arrange ? <>
+          <p className="muted">Drag a session to move it, or choose an empty time to add one.</p>
           <ScheduleTimeline days={days} from={from} until={until} today={today}
             blocks={rows.map(session => ({ ...session, category: session.category, conflict: conflictIds.has(session.id) }))}
             select={block => setEditor({ id: block.id, date: block.date, start: block.start })}
@@ -69,24 +109,25 @@ export function PlannerPage() {
               const session = planning.sessions.find(item => item.id === block.id)
               if (session) quickSave({ ...session, complete: !session.complete, status: session.complete ? 'Scheduled' : 'Completed', actualMinutes: session.complete ? null : session.actualMinutes, completedOn: session.complete ? undefined : today })
             } : undefined} />
-    </section>}
-    <section className="tile">
-        <div className="work-toolbar planner-toolbar"><div className="date-nav"><button className="icon-btn" aria-label="Previous period" onClick={() => move(view === 'Week' ? -7 : -1)}><ChevronLeft size={18} /></button><strong>{shortDate(day)}</strong><button className="icon-btn" aria-label="Next period" onClick={() => move(view === 'Week' ? 7 : 1)}><ChevronRight size={18} /></button><button className="btn secondary" onClick={() => setDay(today)}>Today</button></div><ChoiceTabs label="Planner view" choices={['Day', 'Week']} value={view} onChange={setView} /></div>
-        <div className="week-strip">{week.map((entry, index) => <button key={entry} aria-pressed={day === entry} onClick={() => setDay(entry)}><small>{weekdays[index].slice(0, 3)}</small><strong>{fromKey(entry).getUTCDate()}</strong>{planning.sessions.some(s=>s.date===entry && s.status!=='Cancelled') && <i aria-label="Scheduled"/>}</button>)}</div>
-    </section>
-    <div className="metrics">
-      <Metric icon={<Timer/>} label="Planned" value={effort(total)}/>
-      <Metric icon={<CheckCircle2/>} label="Completed" value={effort(done)}/>
-      <Metric icon={<CalendarDays/>} label="Remaining" value={effort(Math.max(0,total-done))}/>
-      <Metric icon={<ChartPie/>} label="Academic / career" value={effort(total-career)+' / '+effort(career)}/>
+        </>:<motion.div key={days.join()} initial={{opacity:.6}} animate={{opacity:1}} className="content-stack">
+          {days.map(d=><section key={d}>
+            <div className="section-line"><h2>{fromKey(d).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})}</h2>
+              <button className="icon-btn" aria-label={'Add session on '+d} onClick={()=>setEditor({date:d,start:540})}><Plus size={18}/></button></div>
+            {events.filter(e=>e.date===d).map(e=><Link className="commitment" data-tone={e.category} key={e.id} to={'/calendar?edit='+e.id+'&date='+d}>{e.start!=null?clock(e.start):'All day'} · {e.title}</Link>)}
+            {rows.some(s=>s.date===d)?<LearningTimeline rows={rows.filter(s=>s.date===d)} edit={s=>setEditor(s)}/>:
+              <div className="planner-gap"><span>No sessions</span>
+                {d>=today && <button className="text-link" onClick={()=>setEditor({date:d,start:540})}>+ Add session</button>}
+                {!uiPreview && view==='Day' && <Link to="/planning-setup" className="text-link">Make a plan</Link>}</div>}
+          </section>)}
+        </motion.div>}
+        <footer className="action-line">
+          <span>Classes · {effort(total-career)}</span><span>Career · {effort(career)}</span>
+          <Link className="text-link" to="/settings?section=availability">{availability?effort(capacity)+' available':'Set study hours'}</Link>
+          <Link className="text-link" to="/analytics">See progress</Link>
+        </footer>
+      </div>
     </div>
-    {availability && <small>Available study time ? {effort(days.reduce((n,d)=>n+(availability.days[weekdays[(fromKey(d).getUTCDay()+6)%7]]||0),0))}</small>}
-    <motion.div key={days.join()} initial={{opacity:.6}} animate={{opacity:1}} className="tile content-stack">
-      {days.map(d=><section key={d}><h2>{shortDate(d)}</h2>
-        {events.filter(e=>e.date===d).map(e=><p className="commitment" data-tone={e.category} key={e.id}>{e.start!=null?clock(e.start):'All day'} · {e.title}</p>)}
-        <LearningTimeline rows={rows.filter(s=>s.date===d)} edit={s=>setEditor(s)}/></section>)}
-    </motion.div>
-    {(editor || selected) && <SessionEditor key={editId ?? 'new'} session={selected} date={editor?.date ?? day} start={editor?.start ?? 540} today={today} planning={planning} initialTask={task} close={close}
+    {(editor || selected) && <SessionEditor key={editId ?? 'new'} session={selected} date={editor?.date ?? day} start={editor?.start ?? 540} today={today} planning={planning} initialTask={task} initialSubject={params.get('subject')??undefined} close={close}
       save={async session => { await save(session); setDay(session.date); close() }}
       remove={selected && selected.status !== 'Cancelled' ? async () => { await removeRecord('sessions', selected.id); close(); notify('Study session cancelled') } : undefined} />}
   </>

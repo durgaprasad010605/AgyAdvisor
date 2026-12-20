@@ -1,5 +1,9 @@
 import type { Lesson, Planning, Session } from './planning'
 
+export function topicId(s:Session) {
+  return s.planningSource?.split('#')[1] ?? (s.planningSource?.startsWith('topic:') ? s.planningSource.slice(6) : undefined)
+}
+
 export function linkedLesson(s: Session, lesson: Lesson){
   const id=s.planningSource?.split('#')[1]
   return id ? lesson.activityId===id : s.notes===lesson.title || s.title===lesson.title
@@ -8,7 +12,7 @@ export function linkedLesson(s: Session, lesson: Lesson){
 export function measure(sessions: Session[], minutes: number){
   let actual=0, booked=0, missed=false
   for(const s of sessions){
-    if(s.status==='Cancelled') continue
+    if(s.status==='Cancelled'||s.status==='Deferred'||s.status==='Needs revision') continue
     if(s.status==='Missed') missed=true
     else if(s.complete) actual+=s.actualMinutes ?? 0
     else booked+=s.plannedMinutes ?? s.end-s.start
@@ -21,7 +25,7 @@ export function ledger(p:Planning){
   const byTopic=new Map<string,Session[]>()
   const byPhase=new Map<string,Session[]>()
   for(const s of p.sessions){
-    const id=s.milestoneId || s.planningSource?.split('#')[1]
+    const id=s.milestoneId || topicId(s)
     if(!id) continue
     const map=s.milestoneId?byPhase:byTopic
     if(!map.has(id)) map.set(id,[])

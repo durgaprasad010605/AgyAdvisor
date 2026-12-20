@@ -21,7 +21,7 @@ Date = Annotated[CalendarDate, Field(ge=CalendarDate(1900, 1, 1), le=CalendarDat
 Weekday = Literal["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
 Priority = Literal["Low", "Normal", "High"]
 TaskStatus = Literal["To do", "In progress", "Completed", "Cancelled"]
-SessionStatus = Literal["Scheduled", "In progress", "Completed", "Missed", "Cancelled"]
+SessionStatus = Literal["Needs revision", "Deferred", "Scheduled", "In progress", "Completed", "Missed", "Cancelled"]
 Proficiency = Literal["BEGINNER", "INTERMEDIATE", "ADVANCED"]
 Operation = Literal["roadmap", "study_plan", "replan", "advisor", "verify", "journey", "interpret"]
 EventKind = Literal["OVERLAP", "MISSED_SESSION", "DEADLINE_CHANGED", "AVAILABILITY_CHANGED", "SESSION_RESCHEDULED",
@@ -124,6 +124,8 @@ class Student(Model):
 
 
 class TopicDetails(Model):
+    requires: list[ID] | None = None
+    recommended: list[ID] | None = None
     minutes: int = Field(ge=5, le=720)
     fingerprint: str | None = None
     page: int | None = None
@@ -202,6 +204,8 @@ class Task(Model):
 
 
 class Session(Model):
+    feedback: dict | None = None
+    blocked_by: list[str] = Field(default_factory=list)
     planning_source: Annotated[str, StringConstraints(max_length=128)] | None = None
     partial: bool = False
     id: ID
@@ -251,6 +255,8 @@ class Event(Model):
 
 
 class LearningActivity(Model):
+    requires: list[ID] = Field(default_factory=list, max_length=24)
+    recommended: list[ID] = Field(default_factory=list, max_length=24)
     activity_id: ID | None = None
     phase: Title
     module: Title

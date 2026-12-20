@@ -21,6 +21,35 @@ Manage schema changes manually in MySQL Workbench. Use the current baseline for 
 
 ## Start the application
 
+### Docker Desktop on Windows
+
+Start Docker Desktop in Linux container mode and keep the existing Windows MySQL service running. Run the Compose commands from the repository root. Keep your current root `.env` with the MySQL credentials, JWT and OTP secrets, Gmail settings, and AI provider settings. Compose supplies those values at runtime. Use the same `AI_SERVICE_TOKEN` for both services, with at least 32 characters. Set `SECURE_COOKIES=false` for local HTTP. Leave `CORS_ALLOWED_ORIGINS` empty for the same-origin frontend proxy.
+
+Compose reuses the database named in `DB_URL`. The backend adapts a `localhost` or `127.0.0.1` JDBC host to `host.docker.internal` inside the container and keeps the port, database name, and connection options. Windows MySQL owns the persistent data and Spring validates the existing schema on startup. Apply any outstanding schema updates manually using the Workbench instructions below.
+
+```powershell
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+```
+
+Open [AgyAdvisor](http://localhost:5173). Nginx serves the production frontend and proxies `/api/` to Spring using the original browser host and port. All three containers share a network namespace so Spring and Python can keep their loopback bindings. The only published port routes to Nginx.
+
+```powershell
+docker compose logs --tail 100 frontend backend ai-service
+docker compose logs -f backend ai-service
+docker compose down
+docker compose up --build -d
+```
+
+- If port 5173 is in use, stop the local Vite process or change the published port in `compose.yaml`.
+- If Spring reports a MySQL connection timeout, check that the Windows MySQL service listens on an interface reachable from Docker Desktop and that Windows Firewall allows that connection. If MySQL reports access denied, check whether the existing application account is allowed from the Docker connection host. Keep the grant limited to the application database and the necessary host.
+- If the AI service is unhealthy, verify `AI_SERVICE_TOKEN` and the AI service logs. Check that the selected provider's model and key are configured in `.env` when using an external provider. The readiness probe checks local planning readiness without calling the provider.
+- If sign-in fails locally, check the cookie setting and use the same URL throughout the session. For OTP delivery failures, check the Gmail App Password settings, OTP secret, and outbound SMTP access to port 587.
+- After editing `.env`, run `docker compose up -d` to apply the new container environment. After changing code, run `docker compose up --build -d`.
+
+### Run directly on Windows
+
 Use JDK 17 or newer, Maven, and Node.js 22.12 or newer with npm. Apply the [Workbench schema instructions](#manual-mysql-workbench-execution) first. Configure database credentials and a Base64 JWT key in the root `.env`. For local HTTP only, use `SECURE_COOKIES=false`. From the project root, open separate terminals for Spring, Vite and the Python service.
 
 Backend
@@ -68,7 +97,7 @@ CREATE TABLE planning_notification_reads (
 
 ### Stage 4 planning and validation
 
-The Dashboard starts a combined journey after planning setup and offers group completion for selected past sessions. Individual check-ins still accept missed and partial feedback. Subject preparation credits distinct study dates. A recovery block applies only to the partial date it references. Saved work references also prevent repeat scheduling of already allocated topic and exam work. Sessions saved before Stage 4 may lack a reference.
+Schedule → Make a plan combines classwork and career practice. Today offers individual check-ins and a Select several option for past sessions. Individual check-ins still accept missed and partial feedback. Subject preparation credits distinct study dates. A recovery block applies only to the partial date it references. Saved work references also prevent repeat scheduling of already allocated topic and exam work. Sessions saved before Stage 4 may lack a reference.
 
 Curated roadmaps cover the listed role suggestions in the profile, with skill exercises, effort estimates and completion criteria. A change of role can result in a single transition proposal covering retained milestones, new learning, obsolete future requirements and updated sessions. Approval archives only replaceable advisor milestones, preserves completed work and cancels only their eligible future advisor sessions. New prerequisite links stay within the same student ownership boundary.
 
@@ -83,6 +112,14 @@ Run `python -m tests.evaluate --adaptive` from the Python service environment fo
 For Stage 4 integration testing, apply the schema to a disposable MySQL instance and use the existing test-only FastAPI server. Enable `RUN_WORKSPACE_MYSQL=true`, `RUN_AI_INTEGRATION=true`, `RUN_MYSQL_WORKFLOW=true`, `RUN_AI_RESTART=true` and `RUN_STAGE4_TRANSITION=true` for the full suite. The transition and restart scenario commits data to the configured database. Use isolated test credentials.
 
 Stage 4 verification used MySQL 8.0.46 on a separate loopback instance. Both the incremental migration and the fresh 25-table baseline passed. Verification covered 31 Python tests, 13 Java suite tests plus an isolated Python-outage test, seven frontend tests, lint and production build. Authenticated browser smoke tests covered eight routes at 390, 768, 1024, 1366 and 1920 pixels. Separate HTTP checks confirmed rolling approval, provider-free full-day interpretation, three-day commitment deduplication and duplicate batch check-ins.
+
+### Stage 5 prerequisite planning and daily check-ins
+
+For an existing Stage 4.3 installation, back up MySQL and stop Spring before upgrading. Open [database/stage_5.sql](database/stage_5.sql) in MySQL Workbench on the intended server and execute the whole script. It selects `agyadvisor_db` and adds nullable session feedback, an overdue timestamp and a reconciliation index. Older installations must first complete the migrations through Stage 4.3 below. For a new database use [database/agyadvisor_database.sql](database/agyadvisor_database.sql) once. Restart the Python service, Spring and frontend using the existing commands.
+
+Spring checks for overdue study sessions on startup and every 30 seconds. Confirm the outcome in Overview. Time passing alone never marks a session missed. Partial check-ins record minutes and selected concepts. A future booking can reserve time for a prerequisite, but only confirmed learning unlocks dependent work. Choose earlier saved topics when editing syllabus prerequisites. Review proposed schedule changes before approving them.
+
+For the restart and recovery test, use an isolated MySQL database with the updated schema and the Python integration server. Set `RUN_MYSQL_WORKFLOW=true` and `RUN_STAGE5=true` in the backend test environment and run `mvn "-Dtest=MySqlWorkflowTest#reconcilesPrerequisitesAcrossRestart" test`. The test creates a synthetic account, seeds a small Java curriculum and changes its session dates. It exercises scheduling and verification without calling a live model.
 
 ### Stage 4.3 syllabus import and topic planning
 
@@ -137,7 +174,7 @@ Verification passed 37 Python tests, 14 distinct Java tests across local, script
 
 ### Academic and career planning
 
-After onboarding, open Overview and save Academic and career planning setup. The setup reuses the academic profile, career goal, skills and weekly availability. Enter subject study-day counts, minutes per study day, deadlines and optional exams there. My Subjects edits the requirements and syllabus. For fixed commitments, use the Dashboard change form or Calendar. The combined proposal appears on Overview after setup saves.
+After onboarding, open **Schedule → Make a plan**. Enter subject dates and study time, choose a career goal, then check your available hours. Review the proposed times before saving them. Use **Learning → Subjects** to edit a syllabus, add an exam, or create a linked task or session.
 
 The journey workflow combines curated or student-confirmed career skills with verified academic work and unlocked career milestones. Confirm prerequisite completion in Career Journey to make subsequent milestones eligible. Confirm completed, partial or missed sessions on the Dashboard. A partial check-in records actual minutes and creates a replanning event for the remainder. The scheduler reports work that does not fit the available dates and time. It plans up to 90 days per request and retains bounded solver limits.
 
@@ -267,9 +304,15 @@ Restart Vite after changing its proxy configuration. The proxy preserves the bro
 
 For intentional, database-free UI review, run `npm run dev -- --mode preview` on loopback. This mode can run with the frontend alone. To start the optional database-free backend, select the `ui` profile with `mvn "-Dspring-boot.run.profiles=ui" spring-boot:run` and check `GET /health`. Production builds always require authentication.
 
-The sidebar opens Overview, My Subjects, Tasks & Deadlines, Daily Study Planner, Calendar, Career Journey, AI Academic Advisor, Adaptive Replanning, Progress Analytics, and Profile & Settings. Career Journey includes the skills workspace. Use Ctrl+K to find pages and actions.
+Use **Today** for your agenda, deadlines, check-ins and focus timer. The timer stays active between pages in the same tab. Refreshing resets it. Use a check-in to record study time.
 
-Subjects, topics, exams, tasks, study sessions, and events share preview state across pages. Due dates, exams, and sessions appear on the calendar automatically. Topic completion and marked study sessions feed analytics. Preview records reset on refresh. The selected theme is stored locally. Persistent planning, advisor responses, roadmap generation, and replanning proposals require later integrations.
+- **Schedule** groups Planner, Calendar, Make a plan and Adjust plan. Use Adjust plan to report missed work, block busy time or change a deadline. Review suggested times and keep any sessions that must stay fixed.
+- **Tasks** offers a board and a list. Choose the calendar icon beside a task to schedule it.
+- **Learning** groups Subjects, Career and Progress. Open a subject for its syllabus, tasks, exams and sessions. Choose a milestone to see the lessons for that step.
+- **Advisor** accepts questions and changes in your own words. You can also fill in a form.
+- Open the profile menu for settings, use **More** on smaller screens, or press **Ctrl+K** to find a page.
+
+Subjects, topics, exams, tasks, study sessions, and events share preview state across pages. Due dates, exams, and sessions appear on the calendar automatically. Topic completion and marked study sessions feed analytics. Preview records reset on refresh. The selected theme is stored locally. Sign in to the full application for saved records, plan creation, advisor responses and schedule suggestions.
 
 ## Technology
 
@@ -563,32 +606,15 @@ Apply schema changes manually in MySQL Workbench. Spring SQL initialization is d
 
 ## Design system
 
-Stage 1.2.1 uses a compact, dark-first workspace. Hierarchy comes from surface elevation, typography, and deliberate use of color. Indigo is the interaction color, lavender identifies advisor and roadmap features, teal represents progress, and amber marks deadlines and warnings. Empty states explain the available next action without implying that records already exist.
+The desktop workspace uses a top navigation bar with contextual page links. The main styles are in `frontend/src/styles/study.css`. The shared palette, typography and motion settings are in `frontend/src/styles/theme.css`.
 
 ### Theme tokens
 
-Edit `frontend/src/styles/theme.css` to change the application palette, typography, layout dimensions, and motion scale. Dark is the local preview default. Appearance settings support Dark, Light, and System. The browser stores the preview theme on the device. Authenticated mode still reads the student's appearance settings through the existing profile flow.
-
-| Role | Dark | Light |
-| --- | --- | --- |
-| Background | `#0B0D12` | `#F8FAFC` |
-| Sidebar | `#13161E` | `#FFFFFF` |
-| Card | `#1B1F2A` | `#FFFFFF` |
-| Elevated | `#232836` | `#F1F5F9` |
-| Primary | `#818CF8` | `#4F46E5` |
-| Primary hover | `#A5B4FC` | `#4338CA` |
-| Intelligence | `#A78BFA` | `#7C3AED` |
-| Success | `#2DD4BF` | `#0F766E` |
-| Warning | `#FBBF24` | `#B45309` |
-| Error | `#F87171` | `#DC2626` |
-| Text | `#F1F5F9` | `#0F172A` |
-| Secondary text | `#94A3B8` | `#475569` |
-| Muted accent text | `#737D92` | `#59677A` |
-| Border | `#292D3A` | `#E2E8F0` |
+New visitors start in light mode. Theme & time zone in Settings supports Light, Dark and System. The browser stores the preview theme locally. Signed-in students use their saved profile setting.
 
 Use `--text`, `--muted`, and `--quiet` for hierarchy. For quiet text on raised surfaces, use `--quiet-on-surface` to increase contrast. Use `--link` for readable interaction text and `--accent-ink` on primary fills. Tint tokens derive from base accent and surface colors. `--control-border` provides a stronger boundary on form controls. Error and warning states pair color with text.
 
-Inter Variable is bundled as a Latin WOFF2 with the SIL Open Font License in `frontend/src/styles/fonts`. Other scripts can use the system fallback. Page headings scale between roughly 26 and 32 px. Section headings are 18 px, card headings 15–16 px, body copy 14 px, and navigation and secondary labels 13 px. Use the 4 px spacing scale and the 6, 10, and 14 px radii.
+Inter and Instrument Serif Italic are bundled with their licenses under `frontend/src/styles/fonts`. Body copy uses Inter. Selected page headings use Instrument Serif for emphasis.
 
 ### Components and source layout
 
@@ -603,7 +629,7 @@ Inter Variable is bundled as a Latin WOFF2 with the SIL Open Font License in `fr
 | `frontend/src/components/ui.tsx` | PageHeader, PanelHeader, semantic Badge, ChoiceTabs, SearchField, Dialog and drawer variants, Empty, Alert, and Loading. |
 | `frontend/src/components/Brand.tsx` and `IntelligenceOrb.tsx` | Inline SVG identity and advisor illustration. |
 | `frontend/src/components/motion.ts` | Shared Framer Motion springs and page and card entrance variants. |
-| `frontend/src/layouts/WorkspaceLayout.tsx` | Navigation, breadcrumbs, notification drawer, profile menu, compact sidebar, and command palette. |
+| `frontend/src/layouts/WorkspaceLayout.tsx` | Primary and section navigation, mobile dock, notifications, profile menu and search. |
 | `frontend/src/features/account/Fields.tsx` | Labeled form wrappers and password control. |
 | `frontend/src/pages` | Route views and local interaction state. Recharts is loaded with the analytics route. |
 
@@ -611,9 +637,9 @@ Use `.btn.primary` for the main action, `.btn.secondary` for alternatives, `.ico
 
 ### Motion and layout
 
-Most transitions use the 140 ms and 220 ms CSS tokens. Framer Motion coordinates page and card entrances and shared active indicators in navigation and segmented controls. Native dialogs use transform and opacity entry and exit, and toasts use AnimatePresence. The roadmap connector and advisor orbit animate once. CSS and MotionConfig honor reduced motion.
+Most transitions use the 140 ms and 220 ms CSS tokens. Framer Motion coordinates page and card entrances and shared active indicators in navigation and segmented controls. Native dialogs use transform and opacity entry and exit, and toasts use AnimatePresence. CSS and MotionConfig honor reduced motion.
 
-The desktop shell has a 216 px sidebar, a 68 px collapsed rail, a 58 px header, and a 1440 px content limit. Around 1140 px, the advisor context moves under the conversation. At 950 px, navigation moves to a drawer. At 750 px, page headers and split layouts stack. At 530 px, dense content grids become single-column and Calendar opens to Agenda. The weekly time grid scrolls inside its timeline region. Tables scroll inside their container when needed so the page keeps its width.
+At 950 px and below, the main links move to the bottom dock and More menu. The planner shows a vertical week selector on larger screens and a horizontal one on small screens. Calendar opens on the month with an agenda for the selected date. Tasks opens as a list below 840 px.
 
 ### Adding pages and connecting data
 

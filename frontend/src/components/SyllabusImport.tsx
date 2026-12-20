@@ -110,7 +110,7 @@ export function SyllabusImport() {
           const revision=form.has(prefix+'revision') || form.has(field+'-revision')
           return {id:found?.id || crypto.randomUUID(),title:t,complete:found?.complete || form.has(prefix+j+'-known') || form.has(field+'-known'),details:{
             fingerprint:result.fingerprint,page:source?.page,original:source?.original,regulation:context?.regulation,
-            subtopics:source?.subtopics || found?.details?.subtopics || [],practice,revision,
+            requires:found?.details?.requires,recommended:found?.details?.recommended,subtopics:source?.subtopics || found?.details?.subtopics || [],practice,revision,
             minutes:(t.split(/\s+/).length>5?35:20)+(practice?20:0)+(revision?10:0)}}
         })}
       })
@@ -131,14 +131,14 @@ export function SyllabusImport() {
     } catch(err){ report(errorMessage(err)) } finally{ save(false) }
   }
   return <><button className="btn secondary" onClick={()=>show(true)}><FileUp size={16}/>{id?'Resume import':'Import syllabus'}</button>
-    {open && <Dialog title="Import syllabus" variant="right" onClose={()=>show(false)}>
-      <div className="content-stack import-review">
+    {open && <Dialog title={result?"Review your subjects":"Import syllabus"} className="syllabus-dialog" onClose={()=>show(false)}>
+      <div className="content-stack import-review"><ol className="progress-rail">{['Choose PDF','Read topics','Review & save'].map((step,i)=><li key={step} aria-current={i===(result?2:id||progress!==undefined?1:0)?'step':undefined}>{step}</li>)}</ol>
         <small>{[context?.university,context?.degree,context?.branch,semester && 'Semester '+semester,context?.regulation].filter(Boolean).join(' · ')}</small>
         {!id && progress===undefined && <label><input type="checkbox" checked={assist} onChange={e=>allowAssist(e.target.checked)}/> If headings are unclear, allow AI to group up to 40 unassigned lines from one page. Leave off for private documents.</label>}
         {!id && progress===undefined && <label className="tile content-stack" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void send(e.dataTransfer.files[0])}}>
           <FileUp/> Drop a syllabus PDF or browse · 12 MB
           <input type="file" accept=".pdf,application/pdf" onChange={e=>{void send(e.target.files?.[0]);e.target.value=''}}/>
-          <small>Course, semester or full regulation. Review extracted text before saving. The PDF is discarded.</small>
+          <small>Review the topics before saving. We discard the PDF after reading it.</small>
         </label>}
         {progress!==undefined && <label>Uploading {progress}% <progress value={progress} max={100}/></label>}
         {id && !result && <div role="status">{job?.error || job?.stage || job?.status || 'Opening import…'}</div>}
@@ -146,7 +146,7 @@ export function SyllabusImport() {
         {result && <form className="content-stack" onSubmit={confirm}>
           <strong>{result.pages} {result.pages===1?'page':'pages'} · {selected.length} of {draft.length} subjects selected</strong>
           {job?.status==='SAVED' && <p>Previously imported. Select only new or revised subjects.</p>}
-          {!!(result.warnings.length+result.unassigned.length) && <details open><summary>Check extraction</summary>
+          {!!(result.warnings.length+result.unassigned.length) && <details open><summary>Check these lines</summary>
             {result.warnings.map((w,i)=><p key={i}>{w}</p>)}
             {result.unassigned.map((w,i)=><p key={i}>Unassigned · p. {w.page} · {w.text}</p>)}
           </details>}
@@ -197,7 +197,7 @@ export function SyllabusImport() {
             </section>
           })}
           <button type="button" className="btn secondary" onClick={()=>setDraft([...draft,{title:'',code:'',semester,page:0,selected:true,units:[blank()]}])}>Add missing subject</button>
-          <button className="btn primary" disabled={saving || !selected.length || selected.length>30}>{saving?'Saving…':'Confirm and generate plan'}</button>
+          <button className="btn primary" disabled={saving || !selected.length || selected.length>30}>{saving?'Saving…':'Save & make my plan'}</button>
         </form>}
         {error && <p role="alert">{error}</p>}
       </div>

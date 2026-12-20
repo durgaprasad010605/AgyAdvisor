@@ -137,7 +137,7 @@ class WorkspaceService {
     @Transactional
     Snapshot completeBatch(long user, List<Long> sessionIds) {
         guard(user,true);
-        for(long id:new LinkedHashSet<>(sessionIds)) saveFeedback(user,id,new JourneyController.Feedback("completed",null,null));
+        for(long id:new LinkedHashSet<>(sessionIds)) saveFeedback(user,id,new JourneyController.Feedback("completed",null,null,null,null,null));
         return queries.snapshot(user,zone(user));
     }
 
@@ -151,25 +151,68 @@ class WorkspaceService {
     private void saveFeedback(long user,long id,JourneyController.Feedback feedback) {
         var row=repo.owned(STUDY_SESSIONS,user,id,"");
         var status=str(row,"status");
-        if(Set.of("COMPLETED","MISSED").contains(status)) return;
+        if(Set.of("COMPLETED","MISSED","CANCELLED").contains(status)) return;
         require(Set.of("SCHEDULED","IN_PROGRESS").contains(status),"The session is no longer available for check-in");
         require(!stamp(row,"ends_at").isAfter(now()),"Check in after the session ends");
         int planned=(int)Duration.between(stamp(row,"starts_at"),stamp(row,"ends_at")).toMinutes();
-        int actual=switch(feedback.outcome()) {
-            case "completed" -> planned;
-            case "partial" -> feedback.minutes()==null?0:feedback.minutes();
-            case "missed" -> 0;
-            default -> throw new ResponseStatusException(BAD_REQUEST,"Choose a check-in outcome");
-        };
-        require(!feedback.outcome().equals("partial") || actual>0 && actual<planned,"Enter actual minutes below the planned duration");
+        var outcome=feedback.outcome();
+        boolean extended=repo.hasColumn("study_sessions","learning_feedback");
+        if(!extended && (!Set.of("completed","partial","missed").contains(outcome) || feedback.known()!=null && !feedback.known().isEmpty()))
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE,"Apply database/stage_5.sql in MySQL Workbench.");
         if(!repo.hasColumn("study_sessions","check_in_reason"))
             throw new ResponseStatusException(SERVICE_UNAVAILABLE,"Apply the Stage 3.1 SQL update in Workbench");
-        repo.update(STUDY_SESSIONS,user,id,values("status",actual>0?"COMPLETED":"MISSED",
-                "completed_at",actual>0?now():null,"actual_minutes",actual>0?actual:null,
-                "check_in_reason",clean(feedback.reason()),"version",number(row,"version")+1));
-        if(actual>0) updateLearning(user,id);
-        if(actual<planned) events.record(user,actual==0?"MISSED_SESSION":"PARTIAL_SESSION",null,id,
-                str(row,"title"),values("plannedMinutes",planned),values("actualMinutes",actual));
+        var snapshot=queries.snapshot(user,zone(user));
+        var current=snapshot.sessions().stream().filter(x->x.id().equals(String.valueOf(id))).findFirst().orElseThrow();
+        boolean blocked=!current.blockedBy().isEmpty();
+        var evidence=json.createObjectNode().put("outcome",outcome).put("reportedAt",Instant.now().toString());
+        if("later".equals(outcome)) {
+            evidence.put("resumeAt",Instant.now().plusSeconds(3600).toString());
+            repo.update(STUDY_SESSIONS,user,id,values("learning_feedback",evidence.toString()));
+            return;
+        }
+        int actual=switch(outcome) {
+            case "completed","outside" -> planned;
+            case "partial" -> feedback.minutes()==null?0:feedback.minutes();
+            case "revision" -> feedback.minutes()==null || feedback.minutes()==0?planned:feedback.minutes();
+            case "missed","deferred" -> 0;
+            default -> throw new ResponseStatusException(BAD_REQUEST,"Choose a check-in outcome");
+        };
+        require(actual>=0 && actual<=planned && (!"partial".equals(outcome) || actual>0 && actual<planned),
+                "Enter actual minutes below the planned duration for partial study.");
+        require(!blocked || actual==0 || outcome.equals("revision"),"First confirm the required learning: "+String.join(", ",current.blockedBy()));
+        var known=feedback.known()==null?Set.<String>of():new LinkedHashSet<>(feedback.known());
+        int credit=outcome.equals("revision")?0:actual;
+        if(!known.isEmpty()) {
+            var concepts=new LinkedHashSet<String>();
+            for(var m:snapshot.milestones()) if(m.id().equals(current.milestoneId()))
+                for(var l:m.lessons()) if(!current.activity().isEmpty() && current.activity().equals(l.path("activityId").asText()))
+                    l.path("concepts").forEach(c->concepts.add(c.asText()));
+            for(var subject:snapshot.subjects()) if(subject.id().equals(current.subjectId()))
+                for(var u:subject.units()) for(var t:u.topics()) if(t.id().equals(current.activity()) && t.details()!=null && t.details().subtopics()!=null)
+                    concepts.addAll(t.details().subtopics());
+            require(outcome.equals("partial") && concepts.containsAll(known),"Choose subtopics from the current learning activity.");
+            evidence.set("known",json.valueToTree(known));
+        }
+        if(feedback.percent()!=null) evidence.put("percent",feedback.percent());
+        if(!blank(feedback.difficulty())) evidence.put("difficulty",feedback.difficulty().strip());
+        evidence.put("credit",credit).put("spent",actual);
+        var state=switch(outcome) {
+            case "revision","deferred" -> "CANCELLED";
+            case "missed" -> "MISSED";
+            default -> "COMPLETED";
+        };
+        var update=values("status",state,"completed_at",state.equals("COMPLETED")?now():null,
+                "actual_minutes",state.equals("COMPLETED")?actual:null,"check_in_reason",clean(feedback.reason()),"version",number(row,"version")+1);
+        if(extended) update.put("learning_feedback",evidence.toString());
+        repo.update(STUDY_SESSIONS,user,id,update);
+        if(credit>0) updateLearning(user,id);
+        if(credit<planned) events.record(user,switch(outcome){
+            case "missed" -> "MISSED_SESSION";
+            case "partial" -> "PARTIAL_SESSION";
+            default -> "SESSION_CANCELLED";
+        },null,id,str(row,"title"),values("plannedMinutes",planned),values("actualMinutes",actual,"outcome",outcome));
+        else if(!current.activity().isBlank() && snapshot.sessions().stream().anyMatch(x->x.blockedBy().contains(current.title())))
+            events.record(user,"SESSION_RESCHEDULED",null,id,current.title(),"Unconfirmed","Prerequisite progress confirmed");
     }
 
     private void updateLearning(long user, long sessionId) {
@@ -190,7 +233,7 @@ class WorkspaceService {
                 && "advisor".equals(s.source()) && "Career".equals(s.category()) && s.actualMinutes()!=null).toList();
         int minutes=completed.stream().mapToInt(Session::actualMinutes).sum();
         boolean achieved=milestone.effort()>0 && minutes>=milestone.effort() && milestone.lessons().stream().allMatch(lesson->
-                completed.stream().filter(s->lesson.path("title").asText().equals(s.title()))
+                completed.stream().filter(s->!s.activity().isEmpty()?s.activity().equals(lesson.path("activityId").asText()):lesson.path("title").asText().equals(s.title()))
                         .mapToInt(Session::actualMinutes).sum()>=lesson.path("minutes").asInt());
         if(achieved) {
             repo.update(ROADMAP_MILESTONES,user,ids.get(0),values("status","COMPLETED","completed_at",now()));
@@ -200,7 +243,10 @@ class WorkspaceService {
 
     private Snapshot saveSubject(long user, Long id, Subject data, boolean signal) {
         guard(user, true);
+        LearningGraph.validate(data);
         var before=before(SUBJECTS,user,id,ACTIVE);
+        var prior=signal && id!=null ? queries.snapshot(user,zone(user)).subjects().stream()
+                .filter(s->s.id().equals(id.toString())).findFirst().orElseThrow() : null;
         var requirement=data.requirement();
         if(requirement!=null) {
             require(requirement.preparedDays()<=requirement.days() && (requirement.earliest()==null || !requirement.earliest().isAfter(requirement.target())),
@@ -221,8 +267,7 @@ class WorkspaceService {
         if(requirement!=null) {
             var next=json.valueToTree(requirement);
             repo.update(SUBJECTS,user,subject,values("study_requirement",next.toString()));
-            if(signal && !requirement.equals(readRequirement(str(before,"study_requirement"))))
-                events.record(user,"SUBJECT_REQUIREMENTS",null,null,data.title(),before.get("study_requirement"),Long.toString(subject));
+
         }
         var units = repo.list(SYLLABUS_UNITS, user, "AND subject_id = ?", subject);
         var unitIds = new HashSet<Long>();
@@ -240,6 +285,9 @@ class WorkspaceService {
             saveTopics(user, key, unit.topics());
         }
         archiveOmitted(SYLLABUS_UNITS, user, units, unitIds);
+        if(signal && ((requirement!=null && !requirement.equals(readRequirement(str(before,"study_requirement"))))
+                || (prior==null ? !data.units().isEmpty() : !prior.units().equals(data.units()) || !prior.priority().equals(data.priority()))))
+            events.record(user,"SUBJECT_REQUIREMENTS",null,null,data.title(),before.get("study_requirement"),Long.toString(subject));
         return queries.snapshot(user, zone(user));
     }
 
@@ -323,6 +371,11 @@ class WorkspaceService {
         var start = utc(data.date(), data.start(), zone);
         var end = utc(data.date(), data.end(), zone);
         require(start.isBefore(end), "End time must be after the start");
+        if(!approvedProposal && id!=null && before.get("planning_source")!=null) {
+            require(!Set.of("COMPLETED","MISSED","CANCELLED").contains(str(before,"status")),"Confirmed learning history cannot be edited.");
+            require(!"COMPLETED".equals(status) && !"IN_PROGRESS".equals(status) || queries.snapshot(user,zone).sessions().stream()
+                    .anyMatch(x->x.id().equals(id.toString()) && x.blockedBy().isEmpty()),"Complete the required learning first.");
+        }
         boolean moved = !start.equals(stamp(before, "starts_at")) || !end.equals(stamp(before, "ends_at"));
         if (!Set.of("MISSED", "CANCELLED").contains(status) && (moved || Set.of("MISSED", "CANCELLED").contains(str(before, "status")))) {
             var availability = student.availability();

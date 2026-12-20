@@ -15,12 +15,14 @@ Begin at the student's current level, skip demonstrated basics. Cover the full r
 testing and deployment where appropriate. Use industry-standard names, explicitly name required technologies.
 Each topic needs 3-5 concrete subtopics in concepts, a distinct hands-on exercise creating an artifact and an
 observable acceptance check. Keep phrases short (under 12 words), no URLs. Avoid unrelated prior goals.
-Use this exact shape: {"phases":[{"name":"phase name","topics":[{"module":"module name",
+For each topic list only essential earlier topic names in this phase under prerequisites. Copy names exactly.
+Separate independent topics; use [] when no dependency exists. Use this exact shape: {"phases":[{"name":"phase name","topics":[{"module":"module name",
 "name":"specific topic","concepts":["concept one","concept two","concept three"],
-"exercise":"imperative project task","check":"measurable test"}]}]}"""
+"prerequisites":[],"exercise":"imperative project task","check":"measurable test"}]}]}"""
 
 
 class Topic(Model):
+    prerequisites: list[Title] = Field(default_factory=list,max_length=5)
     module: Title
     name: Title
     concepts: list[Title] = Field(min_length=2, max_length=5)
@@ -154,7 +156,11 @@ def validate(course, goal, skills=()):
         if phase.name.casefold() in names:
             reject(f"phases.{i}.name")
         names.add(phase.name.casefold())
+        earlier = set()
         for j, t in enumerate(phase.topics):
+            if not {v.casefold() for v in t.prerequisites} <= earlier:
+                reject("topics.prerequisites")
+            earlier.add(t.name.casefold())
             path = f"phases.{i}.topics.{j}"
             name = t.name.casefold()
             if any(name in {f"intro to {s}", f"introduction to {s}", f"{s} basics", f"{s} installation"} for s in advanced):
@@ -183,7 +189,9 @@ def expand(course, payload, output):
     batches = []
     for p in course.phases:
         lessons = []
+        terminal = {}
         for t in p.topics:
+            first = len(lessons)
             key = sha256("|".join([payload["direction"],p.name,t.module,t.name]).casefold().encode()).hexdigest()[:24]
             base = dict(phase=p.name, module=t.module, topic=t.name, concepts=t.concepts)
             familiar = any(v in ("INTERMEDIATE","ADVANCED") and k in t.name.lower() for k,v in skills.items())
@@ -204,6 +212,11 @@ def expand(course, payload, output):
                     title=f"Review: {t.name}",subtopic=t.concepts[-1],objective=t.check,
                     exercise=f"Retest with an unseen case. {t.check}"[:160],
                     outcome=f"Evidence for {t.name} and a corrected example",criteria=t.check))
+            # The exercise uses all study groups. A review follows the exercise.
+            lessons[first].requires = list(dict.fromkeys(terminal[n.casefold()] for n in t.prerequisites))
+            for index in range(first+1,len(lessons)):
+                lessons[index].requires = [lessons[index-1].activity_id]
+            terminal[t.name.casefold()] = lessons[-1].activity_id
         batches.append(lessons)
     effort = [sum(x.minutes for x in batch) for batch in batches]
     required = sum(effort)

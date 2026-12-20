@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
@@ -19,10 +20,10 @@ function LoginForm() {
     try { await authenticate('/auth/login', values) } catch (error) { setFailure(errorMessage(error)) }
   })}>
     <Alert message={failure} />
-    <Field label="Username or email" error={errors.identifier?.message}><input autoComplete="username" {...register('identifier')} /></Field>
-    <PasswordField id="login-password" label="Password" error={errors.password?.message} autoComplete="current-password" {...register('password')} />
+    <Field label="Username or email" error={errors.identifier?.message}><input autoComplete="username" placeholder="Your username or email" {...register('identifier')} /></Field>
+    <PasswordField id="login-password" label="Password" placeholder="Enter your password" error={errors.password?.message} autoComplete="current-password" {...register('password')} />
     <Link className="text-link auth-forgot" to="/recover/forgot-password">Forgot password?</Link>
-    <button className="btn primary full" disabled={isSubmitting}>{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
+    <button className="btn primary full" disabled={isSubmitting}>{isSubmitting ? 'Signing in…' : <>Sign in <ArrowRight size={17}/></>}</button>
   </form>
 }
 
@@ -49,9 +50,8 @@ function RegisterForm() {
 }
 
 export function AuthPage({ signup }: { signup: boolean }) {
-  return <AuthFrame wide={signup} title={signup ? 'Create your account' : 'Sign in to AgyAdvisor'}
-    description={signup ? 'Set up your account for academic and career planning.' : 'Use your username or email to open your workspace.'}>
+  return <AuthFrame wide={signup} title={signup ? 'Join AgyAdvisor' : 'Welcome back'}
+    description={signup ? 'Start with your contact details.' : 'Sign in to see your study plan.'}>
     {signup ? <RegisterForm /> : <LoginForm />}
-    <p className="auth-switch">{signup ? 'Already have an account?' : 'New to AgyAdvisor?'} <Link to={signup ? '/login' : '/register'}>{signup ? 'Sign in' : 'Create an account'}</Link></p>
   </AuthFrame>
 }

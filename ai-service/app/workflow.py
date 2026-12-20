@@ -11,13 +11,14 @@ from langsmith import tracing_context
 from pydantic import Field
 
 from .config import Settings
+from .dependencies import Dependencies, released_context
 from .llm import Provider, ServiceError, Usage, stage
 from .replanning import minimal_moves, missed_work, trigger_issues
 from .schemas import (
     AdvisorAnswer, Analysis, Change, ConstraintDraft, Execution, ID, Model, Operation, PlanningGoal, Proposal, ProposedMilestone, Reference,
     Request, Result, Title, Trace, Unscheduled, VerifyRequest,
 )
-from .scheduling import ACTIVE_TASKS, WEEKDAYS, allocate, commitments, dates, effective_horizon, local_instant, spent, subject_workload, work_catalog
+from .scheduling import ACTIVE_TASKS, INACTIVE_SESSIONS, WEEKDAYS, allocate, commitments, dates, effective_horizon, local_instant, spent, subject_workload, work_catalog
 from .verification import career_target, verify
 from .language import answer as local_answer, interpret as local_interpret, normalize
 from .journey import (career_direction, curated_roadmap, custom_curriculum, journey_context, match_role, related_roles, retirement_candidates,
@@ -243,8 +244,10 @@ class Workflows:
     async def impact(state: State):
         from .replanning import move_targets, cancellation_targets
         request = state["request"]
-        impacted = sorted(move_targets(request) | cancellation_targets(request))
+        graph = Dependencies(request.context)
+        impacted = sorted(move_targets(request) | cancellation_targets(request) | graph.release(request))
         return {"impact": {"triggerIds": request.parameters.event_ids, "affectedSessions": impacted,
+                           "blockedActivities": sorted(graph.labels[n] for n in graph.disrupted(request)),
                            "contextRevision": request.context.revision,
                            "triggerTitles": [event.details.title for event in trigger_issues(request)]}}
 
@@ -491,6 +494,14 @@ class Workflows:
         zone = ZoneInfo(student.timezone)
         if first < context.generated_at.astimezone(zone).date():
             return {"outcome": "infeasible", "warnings": ["Choose a future study date."]}
+        graph = Dependencies(context)
+        if graph.invalid:
+            return {"outcome":"clarification_required","clarifications":["Repair missing, circular or out-of-order prerequisites for "+", ".join(graph.invalid[:3])]}
+        released = graph.release(request) if selected=="replan" else set()
+        if len(released)>80:
+            return {"outcome":"clarification_required","clarifications":["More than 80 dependent bookings need review. Shorten the active plan before replanning."]}
+        context = released_context(context,released)
+        request = request.model_copy(update={"context":context})
         work = work_catalog(context)
         issues = trigger_issues(request) if selected == "replan" else []
         if selected == "replan":
@@ -536,6 +547,29 @@ class Workflows:
         if elapsed:
             unscheduled.extend(Unscheduled(source=item.reference, remaining_minutes=item.minutes) for item in elapsed)
             warnings.append("Some deadlines have already passed or fall before the requested horizon. Review those tasks separately.")
+        if released:
+            names=", ".join(sorted({row.title for row in state["request"].context.sessions if row.id in released})[:5])
+            trigger=", ".join(dict.fromkeys(i.details.title for i in issues if i.session_id))
+            reason=f"{trigger} remains unfinished." if trigger else "The syllabus changed."
+            warnings.append(f"{reason} Recalculating {len(released)} affected bookings including {names}. Confirm prerequisites before starting them.")
+            moves = [Change(operation="CANCEL",source_session_id=sid,
+                            explanation="Remove this affected booking and retain confirmed progress.")
+                     for sid in sorted(released)] + moves
+        if len(moves)+len(changes)>100:
+            return {"outcome":"infeasible","warnings":["The repair exceeds the safe proposal size. Review a shorter horizon. No sessions were changed."]}
+        for change in changes:
+            if change.session:
+                change.session.explanation=graph.advice(change.session)
+                change.explanation=change.session.explanation
+        for s in linked if selected=="replan" else []:
+            if s.status=="Needs revision":
+                warnings.append(f"Review {s.title} before moving on. Check prerequisite examples, then retry with a simpler exercise.")
+        history=[s for s in context.sessions if s.category!="Break" and (s.complete or s.status in {"Missed","Needs revision"})]
+        recent=sorted(history,key=lambda s:(s.date,s.start))[-10:]
+        if len(recent)>=4 and sum(s.partial or s.status in {"Missed","Needs revision"} for s in recent)>=3:
+            planned=sum(s.planned_minutes or s.end-s.start for s in recent)
+            spent_minutes=sum(s.actual_minutes or (s.feedback or {}).get("spent",0) for s in recent)
+            warnings.append(f"Across {len(recent)} recent sessions you recorded {spent_minutes} of {planned} planned minutes. Try shorter blocks and a catch-up window before increasing study time.")
         remaining = {(item.source.kind, item.source.id): item.remaining_minutes for item in unscheduled}
         for item in work + elapsed:
             minutes = remaining.get((item.reference.kind, item.reference.id), 0)
@@ -587,7 +621,7 @@ class Workflows:
         context = request.context
         today = context.generated_at.astimezone(ZoneInfo(context.student.timezone)).date()
         if question in {"today's schedule", "what is my schedule today", "show today's schedule", "what should i study today"}:
-            sessions = sorted((item for item in context.sessions if item.date == today and item.status not in {"Cancelled","Missed"}),
+            sessions = sorted((item for item in context.sessions if item.date == today and item.status not in INACTIVE_SESSIONS),
                               key=lambda item: item.start)[:10]
             parts = [f"{item.start // 60:02d}:{item.start % 60:02d} {item.title} ({item.status})" for item in sessions]
             refs = [Reference(kind="session",id=item.id) for item in sessions]

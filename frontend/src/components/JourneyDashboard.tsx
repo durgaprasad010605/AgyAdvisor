@@ -1,24 +1,28 @@
-import { useSearchParams } from 'react-router-dom'
-import { useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
 import { ConstraintForm } from './ConstraintForm'
 import { AvailabilityEditor, CareerEditor, SkillsEditor } from '../features/profile/Sections'
 import { effort, Feedback } from './Learning'
 import { Dialog } from './ui'
 import { useWorkspace } from '../hooks/useWorkspace'
 import { api, errorMessage } from '../services/api'
-import { clockInZone, type Subject } from '../context/planning'
+import { canCheckIn, clock, shortDate, type Subject } from '../context/planning'
 import { PlanningAssistant } from './PlanningAssistant'
 import { StudyRequirementFields, readStudyRequirement } from './StudyRequirementFields'
 
-export function JourneyDashboard({ today, zone }: { today: string; zone: string }) {
+export function JourneyDashboard({ today, minute, now }: { today: string; minute: number; now:number }) {
   const { planning, checkInBatch } = useWorkspace()
   const [selected, setSelected] = useState<string[]>([])
   const [batchError, setBatchError] = useState('')
   const [batchBusy, setBatchBusy] = useState(false)
   const [postponed, setPostponed] = useState(false)
-  const time = clockInZone(zone)
-  const pending = planning.sessions.filter(s => s.category !== 'Break' && (!s.status || s.status === 'Scheduled' || s.status === 'In progress')
-    && !s.complete && (s.date < today || s.date === today && s.end <= time))
+  const [batch, setBatch] = useState(false)
+  const {hash}=useLocation()
+  useEffect(()=>{
+    if(hash==='#daily-check-in') document.getElementById('daily-check-in')?.scrollIntoView()
+  },[hash])
+  const due = planning.sessions.filter(s=>canCheckIn(s,today,minute))
+  const pending = due.filter(s=>!s.feedback?.resumeAt || Date.parse(s.feedback.resumeAt)<=now)
   async function completeSelected() {
     const ids = pending.filter(session=>selected.includes(session.id)).map(session=>Number(session.id)).slice(0,50)
     if (!ids.length) return
@@ -28,12 +32,16 @@ export function JourneyDashboard({ today, zone }: { today: string; zone: string 
       setSelected([])
     } catch(e) { setBatchError(errorMessage(e)) } finally { setBatchBusy(false) }
   }
+  if(!due.length) return null
   return <>
-    {pending.length === 0 ? <p className="checkin-clear">Daily check-in &middot; All caught up</p> : <section id="daily-check-in" className="panel panel-body planning-assistant"><h2>Daily check-in</h2>
+    {pending.length === 0 ? <p className="checkin-clear">Daily check-in &middot; {due.length} snoozed</p> : <section id="daily-check-in" className="panel panel-body planning-assistant"><div className="section-line"><h2>Check in · {pending.length} left</h2>
+        {pending.length>1 && <button className="text-link" onClick={()=>setBatch(!batch)}>{batch?'One at a time':'Select several'}</button>}</div>
       {postponed ? <button className="btn secondary" onClick={() => setPostponed(false)}>Resume check-in</button> :
-        <>{pending.map(s => <div className="checkin-row" key={s.id}><label title={"Select "+s.title}><input aria-label={"Select "+s.title+" for group completion"} type="checkbox" checked={selected.includes(s.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,s.id]:ids.filter(id=>id!==s.id))} /></label><Feedback session={s} /></div>)}
+        <>{!batch ? <Feedback key={pending[0].id} session={pending[0]}/> : pending.map((s,i) => <div key={s.id}>{pending[i-1]?.date!==s.date && <h3>{s.date===today?'Today':shortDate(s.date)}</h3>}<div className="checkin-row">{pending.length>1 && <label title={"Select "+s.title}><input aria-label={"Select "+s.title+" for group completion"} type="checkbox" disabled={!!s.blockedBy?.length} checked={selected.includes(s.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,s.id]:ids.filter(id=>id!==s.id))} /></label>}
+            {pending.length===1?<Feedback session={s}/>:<details><summary><time>{clock(s.start)}</time>{s.title}</summary><Feedback session={s}/></details>}
+          </div></div>)}
           {batchError && <p role="alert">{batchError}</p>}
-          <div className="page-actions"><button className="btn primary" disabled={batchBusy || !pending.some(s=>selected.includes(s.id))} onClick={completeSelected}>Mark selected completed</button>
+          <div className="page-actions">{batch && pending.length>1 && <button className="btn primary" disabled={batchBusy || !pending.some(s=>selected.includes(s.id))} onClick={completeSelected}>Mark selected as done</button>}
           <button className="btn secondary" onClick={() => setPostponed(true)}>Check in later</button></div></>}
     </section>}
   </>
@@ -50,20 +58,25 @@ export function PlanningSetupPage() {
   }
   const [skills,manage]=useState(false)
   const [review,setReview]=useState<{name:string;minutes:number;deadline:string}[]>([])
-  const steps=['Academic requirements','Career destination','Availability','Review']
+  const steps=['Subjects','Career goal','Study time','Review']
+  useEffect(()=>{window.scrollTo({top:0,behavior:'instant'})},[step])
   const { profile, planning, refreshPlanning } = useWorkspace()
   const [rows, setRows] = useState<{key:string;subject?:Subject}[]>(() => planning.subjects.length ? planning.subjects.map(s => ({key:s.id,subject:s})) : [{key:crypto.randomUUID(),subject:undefined}])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const capacity=Object.values(profile?.availability?.days||{}).reduce((a,b)=>a+(b||0),0)
-  if(step===4) return <><header className="work-heading"><h1>Your personalized plan</h1>
-    <button className="btn secondary" onClick={()=>{setRows(planning.subjects.length?planning.subjects.map(subject=>({key:subject.id,subject})):rows);go(0)}}>Edit setup</button></header>
+  if(step===4) return <><header className="work-heading"><h1>Review your plan</h1>
+    <button className="btn secondary" onClick={()=>{setRows(planning.subjects.length?planning.subjects.map(subject=>({key:subject.id,subject})):rows);go(0)}}>Change details</button></header>
     {error && <p role="alert">{error}</p>}
     <PlanningAssistant kind="JOURNEY" revision={revision}/></>
   return <>
-    <header className="work-heading"><div><p>Step {step+1} of 4</p><h1>{steps[step]}</h1></div>
-      <button className="text-link" onClick={()=>go(4)}>View latest plan</button></header>
-    <ol className="setup-steps">{steps.map((label,i)=><li key={label} aria-current={step===i?'step':undefined} data-past={step>i}>{i+1} · {label}</li>)}</ol>
+    <header className="work-heading"><h1>Make a <em>plan</em></h1>
+      <button className="btn secondary" onClick={()=>go(4)}>Latest plan</button></header>
+    <div className="setup-book">
+      <ol>{steps.map((label,i)=><li key={label} aria-current={step===i?'step':undefined} data-past={step>i}>
+        <span>{step>i?'✓':i+1}</span>{label}</li>)}</ol>
+      <section className="sheet">
+        <h2>{['What are you studying?','Which career interests you?','When can you study?','Does this look right?'][step]}</h2>
     <form className="content-stack planning-assistant" hidden={step!==0 && step!==3} onSubmit={async e => {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
@@ -92,36 +105,41 @@ export function PlanningSetupPage() {
     } catch(e) { setError(errorMessage(e)) } finally { setBusy(false) }
   }}>
     <div hidden={step!==0} className="content-stack">
-    {rows.map(({key,subject}: {key:string;subject?:Subject}) => <fieldset className="tile content-stack" key={key}>
-      <label>Subject name<input name={key+'title'} required defaultValue={subject?.title} maxLength={150} /></label>
+    {rows.map(({key,subject},index) => <details className="subject-fold" key={key} open={!index || !subject}
+      onInvalidCapture={e=>{e.currentTarget.open=true}}>
+      <summary>{subject?.title || 'Subject '+(index+1)}</summary>
+      <fieldset className="plan-subject content-stack">
+      <div className="setup-fields"><label>Subject name<input name={key+'title'} required defaultValue={subject?.title} maxLength={150} /></label>
       <label>Priority<select name={key+'priority'} defaultValue={subject?.priority ?? 'Normal'}><option>Low</option><option>Normal</option><option>High</option></select></label>
-      <label>New examination date<input name={key+'exam'} type="date" /></label>
-      <label>Optional syllabus topics, one per line<textarea name={key+'topics'} maxLength={1200}/></label>
+      <label>Exam date (optional)<input name={key+'exam'} type="date" /></label></div>
+      <details><summary>Add topics (optional)</summary><label>New topics<textarea name={key+'topics'} placeholder="Add one topic per line" maxLength={1200}/></label></details>
       <StudyRequirementFields required prefix={key} value={subject?.requirement} />
-      {rows.length > 1 && <button className="btn secondary" type="button" onClick={()=>setRows(rows.filter(row=>row.key!==key))}>Exclude from setup</button>}
-    </fieldset>)}
+      {rows.length > 1 && <button className="btn secondary" type="button" onClick={()=>setRows(rows.filter(row=>row.key!==key))}>Leave out of this plan</button>}
+    </fieldset></details>)}
     <div className="page-actions"><button className="btn secondary" type="button" onClick={()=>setRows([...rows,{key:crypto.randomUUID(),subject:undefined}])}>Add another subject</button>
       <button className="btn primary" type="submit">Continue</button></div>
     </div>
     {step===3 && <section className="tile content-stack">
       <h2>{profile?.career?.role||profile?.career?.goal||profile?.career?.primary}</h2>
-      <div className="path-stats"><div><strong>{effort(review.reduce((n,r)=>n+r.minutes,0))}</strong><small>Academic workload</small></div><div><strong>{effort(capacity)}</strong><small>Weekly capacity</small></div></div>
+      <div className="path-stats"><div><strong>{effort(review.reduce((n,r)=>n+r.minutes,0))}</strong><small>Study time needed</small></div><div><strong>{effort(capacity)}</strong><small>Available each week</small></div></div>
       {review.map((r,i)=><div className="section-line" key={i}><strong>{r.name}</strong><small>{effort(r.minutes)} · Due {r.deadline}</small></div>)}
       <p>When enabled, Gemini or Groq processes selected planning information.</p>
       <div className="page-actions"><button type="button" className="btn secondary" onClick={()=>go(2)}>Back</button>
-      <button className="btn primary" disabled={busy || !profile?.availability || !capacity}>{busy?'Saving…':'Generate my personalized plan'}</button></div>
+      <button className="btn primary" disabled={busy || !profile?.availability || !capacity}>{busy?'Saving…':'Make my plan'}</button></div>
     </section>}
     {error && <p role="alert">{error}</p>}
     </form>
     {step===1 && <section className="tile content-stack">
-      <button className="text-link" onClick={()=>manage(true)}>Existing skills &amp; proficiency · {profile?.skills?.items.length||0}</button>
+      <button className="text-link" onClick={()=>manage(true)}>My skills · {profile?.skills?.items.length||0}</button>
       <CareerEditor initial={profile?.career||null} back={()=>go(0)} next={()=>go(2)}/>
-      {skills && <Dialog title="Skills & proficiency" onClose={()=>manage(false)}><SkillsEditor initial={profile?.skills||null} next={()=>manage(false)}/></Dialog>}
+      {skills && <Dialog title="My skills" onClose={()=>manage(false)}><SkillsEditor initial={profile?.skills||null} next={()=>manage(false)}/></Dialog>}
     </section>}
     {step===2 && <section className="tile content-stack">
-      <details><summary>Add a fixed commitment</summary><ConstraintForm/></details>
+      <details><summary>Block busy time</summary><ConstraintForm/></details>
       {planning.events.filter(e=>e.category==='Other').map(e=><p key={e.id}>{e.date} · {e.title}</p>)}
       <AvailabilityEditor initial={profile?.availability||null} back={()=>go(1)} next={()=>go(3)}/>
     </section>}
+      </section>
+    </div>
   </>
 }

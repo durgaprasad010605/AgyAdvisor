@@ -4,7 +4,7 @@ import { api, errorMessage } from '../services/api'
 
 type Notification = { key: string; title: string; route: string; read: boolean }
 
-export function PlanningNotifications() {
+export function PlanningNotifications({close}:{close:()=>void}) {
   const [items, setItems] = useState<Notification[]>([])
   const [error, setError] = useState('')
   useEffect(() => {
@@ -27,13 +27,13 @@ export function PlanningNotifications() {
   }
   const unread = items.filter(item => !item.read).length
   if (!items.length && !error) return null
-  return <details className="panel panel-body planning-assistant">
-    <summary>Planning updates{unread > 0 && ' · ' + unread + ' unread'}</summary>
+  return <section className="updates-list">
+    <h3>Updates{unread > 0 && ' · ' + unread + ' unread'}</h3>
     {error && <p role="alert">{error}</p>}
     <ul className="linked-list">{items.map(item => <li key={item.key}>
-      <Link to={item.route}>{item.title}</Link>
+      <Link onClick={close} to={item.route}>{item.title}</Link>
       {!item.read && <button className="btn secondary" onClick={() => void read(item.key)}>Mark as read</button>}
     </li>)}</ul>
-  </details>
+  </section>
 }
 

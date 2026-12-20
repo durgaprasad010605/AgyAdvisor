@@ -1,13 +1,14 @@
+import { FocusProvider, FocusIndicator } from '../components/FocusTimer'
 import { PlanningNotifications } from '../components/PlanningNotifications'
 import { Suspense, useEffect, useId, useState } from 'react'
-import { History, LoaderCircle, Bell, ChevronsUpDown, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, UserRound } from 'lucide-react'
+import { ArrowRight, Clock3, LayoutGrid, Timer, ClipboardList, Sparkles, History, LoaderCircle, Bell, ChevronDown, LogOut, Menu, Moon, Search, Sun, UserRound } from 'lucide-react'
 import { Link, NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { Brand } from '../components/Brand'
-import { Dialog, Empty, Loading } from '../components/ui'
+import { Dialog, Loading } from '../components/ui'
 import { useWorkspace } from '../hooks/useWorkspace'
 import { pageMotion, spring } from '../components/motion'
-import { sessionConflicts, todayKey } from '../context/planning'
+import { canCheckIn, sessionConflicts, todayKey, clockInZone } from '../context/planning'
 import { uiPreview } from '../context/mode'
 import { api, errorMessage } from '../services/api'
 import { destinations, groups } from './navigation'
@@ -19,8 +20,8 @@ function SearchDialog({ close, toggleTheme }: { close: () => void; toggleTheme: 
   const listId = useId()
   const commands = [
     ...destinations.map(destination => ({ ...destination, hint: 'Page', run: () => navigate(destination.path) })),
-    { title: 'Jump to academic preferences', path: '/settings?section=academic', icon: UserRound, hint: 'Action', run: () => navigate('/settings?section=academic') },
-    { title: 'Toggle light or dark theme', path: 'theme', icon: Sun, hint: 'Action', run: () => { void toggleTheme() } },
+    { title: 'College details', path: '/settings?section=academic', icon: UserRound, hint: 'Action', run: () => navigate('/settings?section=academic') },
+    { title: 'Change theme', path: 'theme', icon: Sun, hint: 'Action', run: () => { void toggleTheme() } },
   ]
   const matches = commands.filter(item => `${item.title} ${item.path}`.toLowerCase().includes(query.trim().toLowerCase()))
   const active = matches[selected]
@@ -29,7 +30,7 @@ function SearchDialog({ close, toggleTheme }: { close: () => void; toggleTheme: 
     command.run()
     close()
   }
-  return <Dialog variant="command" title="Command palette" onClose={close}>
+  return <Dialog variant="command" title="Find a page" onClose={close}>
     <div className="command-input"><Search size={19} /><input role="combobox" aria-label="Search pages and actions" aria-autocomplete="list" aria-expanded="true" aria-controls={listId}
       aria-activedescendant={active ? `${listId}-${selected}` : undefined} placeholder="Search pages and actions…" value={query} data-autofocus
       onChange={event => { setQuery(event.target.value); setSelected(0) }}
@@ -54,11 +55,11 @@ function SearchDialog({ close, toggleTheme }: { close: () => void; toggleTheme: 
   </Dialog>
 }
 
-function Navigation({ compact = false, close }: { compact?: boolean; close?: () => void }) {
+function Navigation({ close }: { close?: () => void }) {
   const reduced = useReducedMotion()
   return <nav aria-label="Workspace navigation">{groups.map(group => <div className="nav-group" key={group.label}><p>{group.label}</p>
     {group.items.map(({ title, path, icon: Icon }) => <NavLink key={path} to={path} aria-label={title}
-      className={path === '/advisor' ? 'ai-nav' : undefined} title={compact ? title : undefined} onClick={close}>
+      className={path === '/advisor' ? 'ai-nav' : undefined} onClick={close}>
       {({ isActive }) => <>{isActive && <motion.i aria-hidden="true" className="nav-highlight" layoutId={reduced ? undefined : 'active-page'} transition={spring} />}
         <Icon size={17} strokeWidth={1.7} /><span>{title}</span></>}
     </NavLink>)}
@@ -68,8 +69,8 @@ function Navigation({ compact = false, close }: { compact?: boolean; close?: () 
 type Activity={id:number;kind:string;status:string;error?:string;decision?:string;createdAt:string;startedAt?:string;finishedAt?:string;stage?:string}
 const stages:Record<string,string>={
   analyze:'Reviewing your workload',roadmap:'Generating your roadmap',validate:'Checking learning content',
-  fallback:'Switching to an alternative AI provider',activities:'Preparing study activities',
-  schedule:'Optimizing your schedule',verify:'Verifying deadlines and availability',interpret:'Understanding your request'
+  fallback:'Trying another advisor',activities:'Preparing study activities',
+  schedule:'Finding study times',verify:'Checking your dates',interpret:'Understanding your request'
 }
 const routes: Record<string,string>={JOURNEY:'/planning-setup?result=1',STUDY_PLAN:'/planner?plan=1',CAREER_ROADMAP:'/career',REPLAN:'/replanning',ADVICE:'/advisor',INTERPRET:'/advisor?change=1'}
 const names: Record<string,string>={JOURNEY:'Personalized plan',STUDY_PLAN:'Study plan',CAREER_ROADMAP:'Career roadmap',REPLAN:'Schedule review',ADVICE:'Advisor',INTERPRET:'Planning change'}
@@ -149,18 +150,18 @@ function BackgroundPlanning() {
       <div className="detail-stack">
       {job && <div className="tile"><h3>{names[job.kind]} · {job.status==='QUEUED'?'Queued':'In progress'}</h3>
         {job.stage && stages[job.stage] && <p role="status">{stages[job.stage]}</p>}
-        <small>{job.startedAt?'Started':'Queued'} {new Date(job.startedAt||job.createdAt).toLocaleTimeString()} ? {Math.max(0,Math.floor((now-Date.parse(job.startedAt||job.createdAt))/1000))} s</small>
+        <small>{job.startedAt?'Started':'Queued'} {new Date(job.startedAt||job.createdAt).toLocaleTimeString()} · {Math.max(0,Math.floor((now-Date.parse(job.startedAt||job.createdAt))/1000))} s</small>
         <button className="btn secondary" disabled={stopping} onClick={()=>void stop(job.id)}>Cancel request</button></div>}
       {[...groups.values()].map((rows,index)=>{
         const row=rows[0]
         const label=row.error?.startsWith('Planning stopped')?'Cancelled':row.decision==='PENDING'?'Ready for review':row.status==='SUCCEEDED'&&!row.decision?'Completed':(row.decision||row.status).toLowerCase().replaceAll('_',' ')
         const seconds=row.startedAt&&row.finishedAt?(Date.parse(row.finishedAt)-Date.parse(row.startedAt))/1000:null
         return <details className="history-row" key={row.id} open={index===0&&!job}>
-          <summary>{names[row.kind]} <span>{label}{rows.length>1?' ? '+rows.length:''}</span></summary>
-          <small>{new Date(row.startedAt||row.createdAt).toLocaleString()}{seconds!==null?' ? '+seconds.toFixed(1)+' s':''}</small>
+          <summary>{names[row.kind]} <span>{label}{rows.length>1?' × '+rows.length:''}</span></summary>
+          <small>{new Date(row.startedAt||row.createdAt).toLocaleString()}{seconds!==null?' · '+seconds.toFixed(1)+' s':''}</small>
           {row.error && <p>{row.error}</p>}
-          {rows.length>1 && <details><summary>Previous requests</summary>{rows.slice(1).map(r=><small key={r.id}>#{r.id} ? {new Date(r.createdAt).toLocaleString()}</small>)}</details>}
-          <div className="section-line"><Link className="text-link" to={routes[row.kind]||'/overview'} onClick={()=>show(false)}>Open workspace</Link>
+          {rows.length>1 && <details><summary>Previous requests</summary>{rows.slice(1).map(r=><small key={r.id}>#{r.id} · {new Date(r.createdAt).toLocaleString()}</small>)}</details>}
+          <div className="section-line"><Link className="text-link" to={routes[row.kind]||'/overview'} onClick={()=>show(false)}>View details</Link>
           {row.decision!=='PENDING' && <button className="text-link" onClick={()=>dismiss(ids=>[...ids,...rows.map(r=>r.id)])}>Dismiss</button>}</div>
         </details>
       })}
@@ -173,16 +174,18 @@ function BackgroundPlanning() {
 
 export function WorkspaceLayout() {
   const { user, profile, logout, save, notify, planning, previewPersonal } = useWorkspace()
-  const [compact, setCompact] = useState(false)
   const [dialog, setDialog] = useState<'nav' | 'search' | 'notifications' | null>(null)
   const [themeBusy, setThemeBusy] = useState(false)
   const [logoutBusy, setLogoutBusy] = useState(false)
   const { pathname } = useLocation()
   const reduced = useReducedMotion()
   const outlet = useOutlet()
-  const current = destinations.find(item => item.path === pathname)
   const group = groups.find(item => item.items.some(destination => destination.path === pathname))
   const label = user?.name ?? (previewPersonal.name || 'Local preview')
+  const zone=profile?.settings.timezone ?? 'Asia/Kolkata'
+  const day=todayKey(zone), minute=clockInZone(zone)
+  const awaiting=planning.sessions.filter(s=>canCheckIn(s,day,minute)
+    && (!s.feedback?.resumeAt || Date.parse(s.feedback.resumeAt)<=Date.now())).length
   const overlaps = sessionConflicts(planning.sessions).filter(pair => pair.first.date >= todayKey(profile?.settings.timezone ?? 'Asia/Kolkata')).length
   const initials = (user?.name || previewPersonal.name || '').trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('').toUpperCase()
   useEffect(() => {
@@ -196,7 +199,9 @@ export function WorkspaceLayout() {
     return () => window.removeEventListener('keydown', shortcut)
   }, [])
 
-  useEffect(() => { document.querySelector('.workspace-body')?.scrollTo(0, 0) }, [pathname])
+  useEffect(() => {
+    if (!window.location.hash) window.scrollTo({top:0,behavior:'instant'})
+  }, [pathname])
 
   async function toggleTheme() {
     if (!profile) return
@@ -206,35 +211,47 @@ export function WorkspaceLayout() {
     finally { setThemeBusy(false) }
   }
 
-  return <div className={'workspace' + (compact ? ' compact' : '')}>
+  return <FocusProvider><div className="workspace campus">
     <a className="skip-link" href="#content">Skip to content</a>
-    <aside className="sidebar">
-      <div className="sidebar-brand"><Link to="/overview" aria-label="AgyAdvisor overview"><Brand markOnly={compact} /></Link>
-        <button className="icon-btn" type="button" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCompact(!compact)}>{compact ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}</button>
-      </div>
-      <LayoutGroup id="workspace-sidebar"><Navigation compact={compact} /></LayoutGroup>
-      <Link to="/settings?section=personal" className="sidebar-account" title={compact ? user?.name : undefined}><span className="avatar">{initials || <UserRound size={17} />}</span><span className="account-name"><strong>{label}</strong><small>Student workspace</small></span></Link>
-    </aside>
     <div className="workspace-body">
-      <header className="topbar">
-        <button className="icon-btn mobile-menu" aria-label="Open navigation" onClick={() => setDialog('nav')}><Menu size={22} /></button>
-        <nav className="breadcrumb" aria-label="Breadcrumb">{group && <span className="breadcrumb-group">{group.label} / </span>}<span aria-current="page">{current?.title ?? 'Workspace'}</span></nav>
-        <div className="topbar-actions"><BackgroundPlanning />
-          <button className="search-button" onClick={() => setDialog('search')} aria-label="Search workspace" aria-keyshortcuts="Control+K Meta+K"><Search size={17} /><span>Search workspace</span><kbd>Ctrl K</kbd></button>
-          <button className="icon-btn" aria-label="Notifications" onClick={() => setDialog('notifications')}><Bell size={19} />{overlaps > 0 && <span className="notification-dot" aria-label="Unread schedule signals" />}</button>
+      <header className="masthead"><div className="mast-inner">
+        <Link className="home-brand" to="/overview" aria-label="AgyAdvisor home"><Brand /></Link>
+        <nav className="primary-nav" aria-label="Main">
+          {groups.slice(0,-1).map(section => <Link key={section.label} to={section.items[0].path}
+            aria-current={section===group?'true':undefined}>
+            {section.label==='Advisor' && <Sparkles size={16}/>}{section.label}
+            {section===group && <motion.span layoutId={reduced?undefined:'main-tab'} transition={spring}/>}
+          </Link>)}
+        </nav>
+        <div className="topbar-actions">{pathname!=='/overview' && <FocusIndicator/>}
+          <button className="icon-btn" onClick={() => setDialog('search')} aria-label="Search pages" title="Search (Ctrl K)" aria-keyshortcuts="Control+K Meta+K"><Search size={18}/></button>
+          <BackgroundPlanning/>
+          <button className="icon-btn" aria-label="Notifications" onClick={() => setDialog('notifications')}><Bell size={19} />{(overlaps>0 || awaiting>0) && <span className="notification-dot" aria-label="Schedule reminders" />}</button>
           <button className="icon-btn" aria-label="Toggle theme" disabled={themeBusy} onClick={toggleTheme}><Sun className="theme-sun" size={18} /><Moon className="theme-moon" size={18} /></button>
-          <details className="profile-menu" key={pathname}><summary aria-label="Student profile menu"><span className="avatar">{initials || <UserRound size={17} />}</span><ChevronsUpDown size={15} /></summary><div>
-            <p><strong>{label}</strong><small>{user?.email}</small></p><Link to="/settings">Profile &amp; Settings</Link>
-            {user && <button disabled={logoutBusy} onClick={async () => { setLogoutBusy(true); try { await logout() } catch (error) { notify(errorMessage(error)) } finally { setLogoutBusy(false) } }}><LogOut size={16} /> {logoutBusy ? 'Signing out…' : 'Logout'}</button>}
+          <details className="profile-menu" key={pathname} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open=false}}
+            onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}><summary aria-label="Student profile menu"><span className="avatar">{initials || <UserRound size={17}/>}</span><ChevronDown size={15} /></summary><div>
+            <p><strong>{label}</strong><small>{user?.email}</small></p><Link to="/settings">Settings</Link><Link to="/settings?section=availability">Study hours</Link>
+            <button className="menu-theme" disabled={themeBusy} onClick={toggleTheme}>Change theme</button>
+            {user && <button disabled={logoutBusy} onClick={async () => { setLogoutBusy(true); try { await logout() } catch (error) { notify(errorMessage(error)) } finally { setLogoutBusy(false) } }}><LogOut size={16} /> {logoutBusy ? 'Signing out…' : 'Sign out'}</button>}
           </div></details>
-        </div>
+        </div></div>
       </header>
+      {group && group.items.length>1 && <nav className="section-nav" aria-label={group.label}>
+        {group.items.map(({title,path,icon:Icon})=><NavLink to={path} key={path}><Icon size={16}/>{title}
+          {path==='/replanning' && !!planning.issues?.some(i=>!i.resolvedAt) && <i/>}</NavLink>)}
+      </nav>}
       <main id="content" className="workspace-content">
         <motion.div key={pathname} variants={pageMotion} initial={reduced ? false : "enter"} animate="visible"><Suspense fallback={<Loading />}>{outlet}</Suspense></motion.div>
       </main>
+      <nav className="mobile-dock" aria-label="Quick navigation">
+        {[{to:'/overview',title:'Today',Icon:LayoutGrid},{to:'/planner',title:'Plan',Icon:Timer},
+          {to:'/tasks',title:'Tasks',Icon:ClipboardList},{to:'/advisor',title:'Advisor',Icon:Sparkles}
+        ].map(({to,title,Icon})=><NavLink key={to} to={to}><Icon size={19}/>{title}</NavLink>)}
+        <button onClick={()=>setDialog('nav')}><Menu size={19}/>More</button>
+      </nav>
     </div>
     {dialog === 'search' && <SearchDialog close={() => setDialog(null)} toggleTheme={toggleTheme} />}
-    {dialog === 'notifications' && <Dialog variant="right" title="Notifications" onClose={() => setDialog(null)}>{!uiPreview && <PlanningNotifications/>}{overlaps ? <Link className="replan-notice" to="/replanning" onClick={() => setDialog(null)}>{overlaps} overlapping {overlaps === 1 ? 'pair' : 'pairs'} of study sessions</Link> : <Empty icon={Bell} title="No session overlaps" text="Schedule conflicts will appear here when detected." />}</Dialog>}
+    {dialog === 'notifications' && <Dialog variant="right" title="Notifications" onClose={() => setDialog(null)}>{!uiPreview && awaiting>0 && <Link className="pending-notice" to="/overview#daily-check-in" onClick={()=>setDialog(null)}><Clock3 size={16}/>{awaiting} to check in <ArrowRight size={15}/></Link>}{!uiPreview && <PlanningNotifications close={()=>setDialog(null)}/>}{overlaps ? <Link className="replan-notice" to="/replanning" onClick={() => setDialog(null)}>{overlaps} overlapping {overlaps === 1 ? 'pair' : 'pairs'} of study sessions</Link> : <p className="fine">No sessions overlap.</p>}</Dialog>}
     {dialog === 'nav' && <Dialog variant="left" title="Workspace navigation" onClose={() => setDialog(null)}><LayoutGroup id="workspace-drawer"><Navigation close={() => setDialog(null)} /></LayoutGroup></Dialog>}
-  </div>
+  </div></FocusProvider>
 }

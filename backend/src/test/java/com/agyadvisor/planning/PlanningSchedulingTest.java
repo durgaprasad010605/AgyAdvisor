@@ -62,9 +62,9 @@ class PlanningSchedulingTest {
     }
 
     @Test
-    void normalStartupRegistersAllThreeScans() {
+    void normalStartupRegistersMonitoringAndPlanningScans() {
         context.run(app -> assertThat(app.getBean(ScheduledAnnotationBeanPostProcessor.class)
-                .getScheduledTasks()).hasSize(3));
+                .getScheduledTasks()).hasSize(4));
     }
 }
 

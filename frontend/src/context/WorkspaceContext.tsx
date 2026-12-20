@@ -12,7 +12,7 @@ function readLocalTheme(): Settings['theme'] {
     const theme = localStorage.getItem(themeKey)
     if (theme === 'LIGHT' || theme === 'DARK' || theme === 'SYSTEM') return theme
   } catch { /* Storage is optional in private browsing. */ }
-  return 'DARK'
+  return 'LIGHT'
 }
 
 const emptyPreview: Profile = {
@@ -31,7 +31,7 @@ interface Workspace {
   removeRecord: (collection: keyof Collections, id: string) => Promise<void>
   checkIssues: () => Promise<void>
   saveCommitment: (block: { title: string; startDate: string; endDate: string; start: number; end: number; subjectId: string }) => Promise<void>
-  checkInSession: (id: string, feedback: { outcome: 'completed' | 'partial' | 'missed'; minutes: number; reason?: string }) => Promise<void>
+  checkInSession: (id: string, feedback: import('./planning').CheckIn) => Promise<void>
   acknowledgeIssue: (id: string) => Promise<void>
   saveSkillTarget: (name: string, target: string) => Promise<void>
   planningBusy: boolean

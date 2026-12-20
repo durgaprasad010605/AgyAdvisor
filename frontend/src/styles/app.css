@@ -2,6 +2,7 @@
 @import './theme.css';
 @import './workspace.css';
 @import './planning.css';
+@import './study.css';
 
 @layer base {
 * { box-sizing: border-box; }
@@ -37,23 +38,17 @@ p { overflow-wrap: anywhere; }
 
 .brand { display: inline-flex; align-items: center; gap: .65rem; font-size: 1.25rem; white-space: nowrap; letter-spacing: -.048em; }
 .brand > span:last-child > span { color: var(--warning); }
-.brand-mark { display: inline-grid; place-items: center; width: 37px; height: 37px; border-radius: 11px 11px 11px 3px; background: var(--accent); color: var(--text); }
 
 .auth-layout { min-height: 100svh; display: grid; grid-template-columns: minmax(330px, .95fr) minmax(0, 1.05fr); background: var(--surface); }
 .auth-story, .onboarding-side { display: flex; flex-direction: column; background: var(--pale); color: var(--text); padding: clamp(1.8rem, 4.5vw, 4rem); }
 .auth-story { justify-content: space-between; min-height: 100%; gap: 2.3rem; overflow: hidden; }
 .auth-story .brand, .onboarding-side .brand { align-self: flex-start; }
-.auth-story .brand-mark, .onboarding-side .brand-mark { background: var(--text); color: var(--accent); }
 .auth-story .brand > span:last-child > span, .onboarding-side .brand > span:last-child > span { color: var(--intelligence); }
 .auth-story-copy { max-width: 34rem; }
 .auth-story-copy .eyebrow { color: var(--intelligence); }
 .auth-story-copy h2 { margin: .55rem 0 1rem; font-size: clamp(2.25rem, 4.8vw, 4.2rem); line-height: 1.08; }
 .auth-story-copy h2 em { font-style: normal; color: var(--text); }
 .auth-story-copy > p:last-child { color: var(--text); max-width: 28rem; }
-.auth-illustration { align-self: center; width: min(100%, 470px); }
-.auth-illustration .intelligence-orb { display: block; width: 100%; height: auto; }
-.auth-illustration .orb-satellite { animation: auth-orbit 18s linear infinite; }
-@keyframes auth-orbit { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .auth-illustration .orb-satellite { animation: none; } }
 .auth-body { display: grid; grid-template-rows: auto 1fr; place-items: center; padding: clamp(1.4rem, 4vw, 3rem); }
 .auth-topbar { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 1rem; }

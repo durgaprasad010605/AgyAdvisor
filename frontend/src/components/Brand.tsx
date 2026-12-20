@@ -1,8 +1,8 @@
 export function Brand({ markOnly = false }: { markOnly?: boolean }) {
-  return <span className="brand"><span className="brand-mark">
-    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M3 19 10.9 4h2.2L21 19h-4.2L12 9.8 7.2 19H3Z" fill="currentColor" />
-      <circle cx="12" cy="17.3" r="1.7" fill="currentColor" />
+  return <span className="brand">
+    <svg className="wordmark-symbol" width="34" height="32" viewBox="0 0 38 33" fill="currentColor" aria-hidden="true">
+      <path d="M0 31 15 2h8L8 31zm12 0 7-13.6h8L20 31zm16 0-6-11.6 4-7.8L36 31z"/>
     </svg>
-  </span>{!markOnly && <span>Agy<span>Advisor</span></span>}</span>
+    {!markOnly && <span>AgyAdvisor</span>}
+  </span>
 }

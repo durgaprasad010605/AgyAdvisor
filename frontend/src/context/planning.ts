@@ -4,20 +4,22 @@ export const priorities = ['Low', 'Normal', 'High'] as const
 export const statuses = ['To do', 'In progress', 'Completed', 'Cancelled'] as const
 export const taskKinds = ['Assignment', 'Academic', 'Career', 'Personal', 'Examination', 'Laboratory', 'Project', 'Presentation', 'Revision', 'Other'] as const
 export const sessionKinds = ['Academic', 'Career', 'Revision', 'Break', 'Assignment', 'Examination', 'Project', 'Other'] as const
-export const sessionStatuses = ['Scheduled', 'In progress', 'Completed', 'Missed', 'Cancelled'] as const
+export const sessionStatuses = ['Scheduled', 'In progress', 'Completed', 'Missed', 'Cancelled', 'Deferred', 'Needs revision'] as const
 export const eventKinds = ['Exam', 'Deadline', 'Other'] as const
 export type Priority = typeof priorities[number]
 export type Status = typeof statuses[number]
 export type SessionKind = typeof sessionKinds[number]
 export type EventKind = typeof eventKinds[number]
-export type Topic = { details?: { minutes: number; fingerprint: string; page?: number; original?: string; regulation?: string; subtopics: string[]; practice: boolean; revision: boolean }; id: string; title: string; complete: boolean }
+export type Topic = { details?: { requires?: string[]; recommended?: string[]; minutes: number; fingerprint: string; page?: number; original?: string; regulation?: string; subtopics: string[]; practice: boolean; revision: boolean }; id: string; title: string; complete: boolean }
 export type Unit = { id: string; title: string; topics: Topic[] }
 export type StudyRequirement = { days: number; minutes: number; preparedDays: number; target: string; earliest?: string; includesExams?: boolean; preferredDays: import("../types/profile").Weekday[] }
 export type Subject = { id: string; title: string; code: string; semester: string; priority: Priority; units: Unit[]; type?: string; faculty?: string; description?: string; color?: string; updatedAt?: string; requirement?: StudyRequirement }
 export type Task = { id: string; title: string; description: string; subjectId: string; milestoneId?: string; date: string; time: string; effort: number; priority: Priority; status: Status; category?: typeof taskKinds[number]; completedOn?: string; createdAt?: string; updatedAt?: string }
-export type Session = { id: string; title: string; date: string; start: number; end: number; category: SessionKind; taskId: string; subjectId: string; complete: boolean; completedOn?: string; source?: 'manual' | 'advisor'; milestoneId?: string; priority?: Priority; status?: typeof sessionStatuses[number]; actualMinutes?: number | null; notes?: string; overrideWindow?: boolean; plannedMinutes?: number; partial?: boolean; planningSource?: string }
+export type CheckIn = { outcome: 'completed'|'outside'|'missed'|'partial'|'revision'|'deferred'|'later'; minutes:number; reason?:string; known?:string[]; difficulty?:string; percent?:number }
+export type Session = { blockedBy?: string[]; feedback?: Partial<CheckIn> & {resumeAt?:string; spent?:number; credit?:number}; id: string; title: string; date: string; start: number; end: number; category: SessionKind; taskId: string; subjectId: string; complete: boolean; completedOn?: string; source?: 'manual' | 'advisor'; milestoneId?: string; priority?: Priority; status?: typeof sessionStatuses[number]; actualMinutes?: number | null; notes?: string; overrideWindow?: boolean; plannedMinutes?: number; partial?: boolean; planningSource?: string }
 export type Event = { id: string; title: string; date: string; start?: number | null; end?: number | null; endsNextDay?: boolean; category: EventKind; subjectId: string; description?: string }
 export type Lesson = {
+  requires?: string[]; recommended?: string[]
   activityId?: string
   phase:string; module:string; topic:string; subtopic:string; title:string; concepts:string[];
   objective:string; minutes:number; exercise:string; outcome:string; criteria:string
@@ -86,6 +88,12 @@ export const syllabus = (subject: Subject) => {
   const topics = subject.units.flatMap(unit => unit.topics)
   return { total: topics.length, done: topics.filter(topic => topic.complete).length }
 }
+export function canCheckIn(session: Session, day: string, minute: number) {
+  return !session.complete && session.category !== 'Break'
+    && (!session.status || session.status === 'Scheduled' || session.status === 'In progress')
+    && (session.date < day || (session.date === day && session.end <= minute))
+}
+
 export function clockInZone(zone: string, now = new Date()) {
   return parseClock(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now))
 }
@@ -117,7 +125,7 @@ export function calendarItems(state: Planning, splitOvernight = false): Calendar
 
 export function overlaps(first: Session, second: Session) {
   return first.id !== second.id && first.date === second.date && first.start < second.end && first.end > second.start
-    && ![first.status, second.status].some(status => status === 'Cancelled' || status === 'Missed')
+    && ![first.status, second.status].some(status => status === 'Cancelled' || status === 'Missed' || status === 'Deferred' || status === 'Needs revision')
 }
 
 export function sessionConflicts(sessions: Session[]) {
