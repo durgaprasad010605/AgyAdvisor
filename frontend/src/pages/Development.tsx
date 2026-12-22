@@ -47,7 +47,8 @@ export function CareerPage() {
   const percent=total?Math.round(100*done/total):0
   return <>
     <header className="work-heading"><div>
-      <h1>{goal || 'Career path'}</h1>
+      <h1>{goal?.split(' | ')[0] || 'Career path'}</h1>
+      {career?.role?.includes(' | ') && <p>{career.role.split(' | ')[1]}</p>}
       <p>{career?.timeline && 'Target '+career.timeline+' · '}<Link className="text-link" to="/settings?section=career">{goal?'Change goal':'Choose a goal'}</Link></p>
     </div>
     <div className="action-line">

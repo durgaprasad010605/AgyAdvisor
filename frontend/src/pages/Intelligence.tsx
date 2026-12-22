@@ -30,7 +30,7 @@ export function AdvisorPage() {
         <Link to="/subjects">{planning.subjects.length} subjects</Link>
         <Link to="/tasks">{planning.tasks.filter(t=>!['Completed','Cancelled'].includes(t.status)).length} open tasks</Link>
         <Link to="/settings?section=availability">Study hours</Link>
-        <Link to="/settings?section=career">{profile?.career?.role || 'Career goal'}</Link>
+        <Link to="/settings?section=career">{profile?.career?.role?.split(' | ')[0] || 'Career goal'}</Link>
       </div>
     </details>}
   </div>

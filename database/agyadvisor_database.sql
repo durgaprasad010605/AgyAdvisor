@@ -1,3 +1,5 @@
+-- Consolidated schema for empty installations. Do not run against an existing database.
+-- Original upgrade scripts are preserved as comments at the end for reference.
 -- AgyAdvisor manual baseline through Stage 5, MySQL 8.0.16 or later.
 -- Run the preflight separately. Continue only on an empty schema.
 -- For a legacy foundation or a partial run, see Manual MySQL Workbench execution in ../README.md.
@@ -543,3 +545,90 @@ SELECT 'users' AS table_name, COUNT(*) AS row_count FROM users
 UNION ALL SELECT 'tasks', COUNT(*) FROM tasks
 UNION ALL SELECT 'study_sessions', COUNT(*) FROM study_sessions
 UNION ALL SELECT 'plan_proposals', COUNT(*) FROM plan_proposals;
+
+
+-- Historical upgrade (reference only): database/stage_1_3_2_authentication.sql
+-- -- Stage 1.3.2: PBKDF2 passwords and password recovery.
+-- -- Run after Stage 1.3.1. Enable stop-on-error in MySQL Workbench.
+-- -- If chk_users_hash is absent, skip only DROP CHECK. If a block was
+-- -- already applied, verify it and skip it when resuming.
+--
+-- USE agyadvisor_db;
+-- SET SESSION time_zone = '+00:00';
+--
+-- -- 1. Widen the password hash column and allow PBKDF2 and legacy BCrypt.
+-- ALTER TABLE users DROP CHECK chk_users_hash;
+--
+-- ALTER TABLE users
+--     MODIFY COLUMN password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+--     ADD CONSTRAINT chk_users_hash CHECK (
+--         REGEXP_LIKE(password_hash, '^[{]pbkdf2-sha256-v1[}][0-9a-f]{96}$', 'c')
+--         OR REGEXP_LIKE(password_hash,
+--             '^[$]2[aby][$](0[4-9]|[12][0-9]|3[01])[$][./A-Za-z0-9]{53}$', 'c'));
+--
+-- -- 2. Add password recovery.
+-- CREATE TABLE password_recoveries (
+--     user_id BIGINT NOT NULL PRIMARY KEY,
+--     challenge_id VARCHAR(36) NOT NULL,
+--     otp_verifier VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+--     issued_at TIMESTAMP(6) NOT NULL,
+--     otp_expires_at TIMESTAMP(6) NOT NULL,
+--     attempts INT NOT NULL DEFAULT 0,
+--     reset_verifier VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+--     reset_expires_at TIMESTAMP(6),
+--     CONSTRAINT fk_recovery_user FOREIGN KEY (user_id) REFERENCES users(id),
+--     CONSTRAINT chk_recovery_attempts CHECK (attempts BETWEEN 0 AND 5),
+--     CONSTRAINT chk_recovery_expiry CHECK (otp_expires_at > issued_at),
+--     CONSTRAINT chk_recovery_state CHECK (
+--         (otp_verifier IS NOT NULL AND reset_verifier IS NULL AND reset_expires_at IS NULL)
+--         OR (otp_verifier IS NULL AND reset_verifier IS NOT NULL AND reset_expires_at IS NOT NULL))
+-- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_ci;
+--
+-- -- 3. Verify the upgrade.
+-- SHOW CREATE TABLE users;
+-- SHOW TABLES FROM agyadvisor_db LIKE 'password_recoveries';
+
+
+-- Historical upgrade (reference only): database/stage_4_3.sql
+-- -- Run once in MySQL Workbench. Existing data is retained.
+-- USE agyadvisor_db;
+-- SET @change = IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='study_sessions' AND column_name='planning_source'), 'SELECT 1', 'ALTER TABLE study_sessions ADD COLUMN planning_source VARCHAR(128)');
+-- PREPARE step FROM @change;
+-- EXECUTE step;
+-- DEALLOCATE PREPARE step;
+-- SET @change = IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='syllabus_topics' AND column_name='learning_details'), 'SELECT 1', 'ALTER TABLE syllabus_topics ADD COLUMN learning_details JSON');
+-- PREPARE step FROM @change;
+-- EXECUTE step;
+-- DEALLOCATE PREPARE step;
+-- CREATE TABLE IF NOT EXISTS planning_notification_reads (
+--   user_id BIGINT NOT NULL,
+--   notification_key VARCHAR(100) NOT NULL,
+--   read_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+--   PRIMARY KEY (user_id, notification_key),
+--   CONSTRAINT fk_planning_notification_user FOREIGN KEY (user_id) REFERENCES users(id)
+-- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_ci;
+-- CREATE TABLE IF NOT EXISTS syllabus_imports (
+--     id CHAR(36) PRIMARY KEY,
+--     user_id BIGINT NOT NULL,
+--     fingerprint CHAR(64) NOT NULL,
+--     status ENUM('READING','REVIEW','CANCELLED','FAILED','SAVED') NOT NULL,
+--     result JSON,
+--     error_message VARCHAR(240),
+--     created_at TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) NOT NULL,
+--     updated_at TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) NOT NULL ON UPDATE CURRENT_TIMESTAMP(6),
+--     INDEX ix_syllabus_owner (user_id, fingerprint, status),
+--     CONSTRAINT fk_syllabus_owner FOREIGN KEY (user_id) REFERENCES users(id)
+-- ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_ci;
+
+
+-- Historical upgrade (reference only): database/stage_5.sql
+-- -- Apply to an existing Stage 4.3 schema in MySQL Workbench.
+-- USE agyadvisor_db;
+-- SET @change = IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='study_sessions' AND column_name='learning_feedback'), 'SELECT 1', 'ALTER TABLE study_sessions ADD COLUMN learning_feedback JSON');
+-- PREPARE step FROM @change;
+-- EXECUTE step;
+-- DEALLOCATE PREPARE step;
+-- SET @change = IF(EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='study_sessions' AND column_name='unconfirmed_at'), 'SELECT 1', 'ALTER TABLE study_sessions ADD COLUMN unconfirmed_at DATETIME(6), ADD INDEX ix_session_reconcile(status,unconfirmed_at,ends_at)');
+-- PREPARE step FROM @change;
+-- EXECUTE step;
+-- DEALLOCATE PREPARE step;

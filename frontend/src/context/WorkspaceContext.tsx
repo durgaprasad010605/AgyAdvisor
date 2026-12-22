@@ -40,7 +40,7 @@ interface Workspace {
   loading: boolean
   loadError: string
   refresh: () => Promise<void>
-  refreshPlanning: () => Promise<void>
+  refreshPlanning: () => Promise<Planning>
   checkInBatch: (ids:number[]) => Promise<void>
   authenticate: (path: string, values: object) => Promise<void>
   logout: () => Promise<void>
@@ -118,7 +118,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const id = window.setTimeout(() => setToast(''), 4500)
     return () => window.clearTimeout(id)
   }, [toast])
-  const theme = profile?.settings.theme ?? guestTheme
+  const inheritTheme = profile && !profile.onboarded && profile.settings.theme === 'SYSTEM'
+  const theme = inheritTheme ? guestTheme : profile?.settings.theme ?? guestTheme
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => { document.documentElement.dataset.theme = theme === 'SYSTEM' ? (media.matches ? 'dark' : 'light') : theme.toLowerCase() }
@@ -181,7 +182,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     async checkIssues() { if (!uiPreview) await workspaceRequest('/issues/check', 'POST') },
     async saveCommitment(block) { await workspaceRequest('/journey/commitment', 'POST', block) },
-    async refreshPlanning(){ if(!uiPreview) await workspaceRequest('', 'GET') },
+    async refreshPlanning(){ return uiPreview ? planning : workspaceRequest('', 'GET') },
     async checkInBatch(sessionIds){ await workspaceRequest('/journey/check-in','POST',{sessionIds}) },
     async checkInSession(id, feedback) { await workspaceRequest('/journey/check-in/' + encodeURIComponent(id), 'POST', feedback) },
     async acknowledgeIssue(id) { if (!uiPreview) await workspaceRequest('/issues/' + encodeURIComponent(id) + '/acknowledge', 'POST') },
@@ -237,6 +238,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     },
     async finish() {
+      if (inheritTheme && guestTheme !== 'SYSTEM') {
+        await api('/me/settings', 'PUT', { ...profile.settings, theme: guestTheme })
+      }
       const completed = await api<Profile>('/me/onboarding/complete', 'POST')
       setPlanning({ ...initialPlanning, ...await api<Snapshot>('/workspace') })
       sync(completed)

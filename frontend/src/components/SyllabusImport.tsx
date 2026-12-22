@@ -17,13 +17,13 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g,' ')
 const lines = (s: string) => s.split('\n').map(t=>t.trim()).filter(Boolean)
 const blank = () => ({ title:'', text:'', sources:[] as Source[] })
 function match(c: Review, subjects: Subject[]) {
-  return subjects.find(s => (c.code.trim() && norm(s.code || '')===norm(c.code)) || norm(s.title)===norm(c.title))
+  return subjects.find(s => norm(s.title)===norm(c.title) && (!s.semester || s.semester===c.semester))
 }
 
-export function SyllabusImport() {
+export function SyllabusImport({ onImported }: { onImported?: (items: Subject[]) => void }) {
   const { user, profile, planning, notify, refreshPlanning } = useWorkspace()
   const navigate = useNavigate()
-  const key = 'syllabus:'+user?.username
+  const key = 'syllabus:v2:'+user?.username
   const context = profile?.academic
   const semester = String(context?.semester ?? '')
   const [id,setId] = useState(()=>sessionStorage.getItem(key) || '')
@@ -48,7 +48,7 @@ export function SyllabusImport() {
         setJob(next)
         if(next.status==='READING') timer=window.setTimeout(read,1200)
         if(next.result) setDraft(next.result.subjects.map(c=>({...c, semester:c.semester || semester,
-          selected:next.status!=='SAVED' && (!c.semester || c.semester===semester),
+          selected:next.status!=='SAVED' && (!c.semester || c.semester===semester || !next.result?.subjects.some(s=>s.semester===semester)),
           units:c.units.map(u=>({title:u.title,text:u.topics.map(t=>t.title).join('\n'),sources:u.topics}))})))
       } catch(e) { if(active) report(errorMessage(e)) }
     }
@@ -122,15 +122,20 @@ export function SyllabusImport() {
       return report('Each unit needs unique topics of up to 160 characters. Split long entries onto separate lines.')
     save(true);report('')
     try {
-      const response=await api<{warning?:string}>(path+'/'+id+'/confirm','POST',{key:crypto.randomUUID(),subjects})
+      const response=await api<{warning?:string}>(path+'/'+id+'/confirm'+(onImported?'?deferPlanning=true':''),'POST',{key:crypto.randomUUID(),subjects})
       sessionStorage.removeItem(key)
       show(false);setId('');setJob(undefined);setDraft([])
-      await refreshPlanning()
-      if(response.warning) notify(response.warning)
+      const snapshot = await refreshPlanning()
+      if (onImported) {
+        const imported = snapshot.subjects.filter(s => subjects.some(({subject}) =>
+          subject.id === s.id || (norm(subject.title) === norm(s.title) && subject.semester === s.semester)))
+        onImported(imported)
+        notify('Subjects saved. Continue setting up your plan.')
+      } else if(response.warning) notify(response.warning)
       else navigate('/planning-setup?result=1')
     } catch(err){ report(errorMessage(err)) } finally{ save(false) }
   }
-  return <><button className="btn secondary" onClick={()=>show(true)}><FileUp size={16}/>{id?'Resume import':'Import syllabus'}</button>
+  return <><button className="btn secondary" onClick={()=>show(true)}><FileUp size={16}/>{id?'Resume import':onImported?'Import subjects from PDF':'Import syllabus'}</button>
     {open && <Dialog title={result?"Review your subjects":"Import syllabus"} className="syllabus-dialog" onClose={()=>show(false)}>
       <div className="content-stack import-review"><ol className="progress-rail">{['Choose PDF','Read topics','Review & save'].map((step,i)=><li key={step} aria-current={i===(result?2:id||progress!==undefined?1:0)?'step':undefined}>{step}</li>)}</ol>
         <small>{[context?.university,context?.degree,context?.branch,semester && 'Semester '+semester,context?.regulation].filter(Boolean).join(' · ')}</small>
@@ -150,7 +155,7 @@ export function SyllabusImport() {
             {result.warnings.map((w,i)=><p key={i}>{w}</p>)}
             {result.unassigned.map((w,i)=><p key={i}>Unassigned · p. {w.page} · {w.text}</p>)}
           </details>}
-          <div className="section-line">{['All','Current semester','None'].map(filter=><button type="button" className="btn secondary" key={filter} onClick={()=>setDraft(draft.map(c=>({...c,selected:filter==='All'||(filter==='Current semester'&&c.semester===semester)})))}>{filter}</button>)}</div>
+          <div className="section-line">{['All','Current semester','Backlogs','None'].map(filter=><button type="button" className="btn secondary" key={filter} onClick={()=>setDraft(draft.map(c=>({...c,selected:filter==='All'||(filter==='Backlogs'&&Number(c.semester)<Number(semester))||(filter==='Current semester'&&c.semester===semester)})))}>{filter}</button>)}</div>
           {draft.map((c,i)=>{
             const prior=match(c,planning.subjects)
             const old=prior?.units.flatMap(u=>u.topics.map(t=>norm(u.title+' / '+t.title))) || []
@@ -161,7 +166,7 @@ export function SyllabusImport() {
               update(i,{units:c.units.map((u,k)=>j===k?{...u,...patch}:u)})
             }
             return <section className="tile content-stack" key={i}>
-              <label><input type="checkbox" checked={c.selected} onChange={e=>update(i,{selected:e.target.checked})}/> {c.code} {c.title || 'Untitled subject'} · S{c.semester} · {next.length} topics</label>
+              <label><input type="checkbox" checked={c.selected} onChange={e=>update(i,{selected:e.target.checked})}/> {c.code} {c.title || 'Untitled subject'} · S{c.semester}{Number(c.semester)<Number(semester) && ' (backlog)'} · {next.length} topics</label>
               {c.selected && <>
                 {!!c.page && <small>PDF p. {c.page}{c.endPage && c.page!==c.endPage?'–'+c.endPage:''} {c.credits && '· '+c.credits+' credits'}</small>}
                 <label>Subject<input required maxLength={160} value={c.title} onChange={e=>update(i,{title:e.target.value})}/></label>
@@ -197,7 +202,7 @@ export function SyllabusImport() {
             </section>
           })}
           <button type="button" className="btn secondary" onClick={()=>setDraft([...draft,{title:'',code:'',semester,page:0,selected:true,units:[blank()]}])}>Add missing subject</button>
-          <button className="btn primary" disabled={saving || !selected.length || selected.length>30}>{saving?'Saving…':'Save & make my plan'}</button>
+          <button className="btn primary" disabled={saving || !selected.length || selected.length>30}>{saving?'Saving…':onImported?'Save subjects and continue setup':'Save & make my plan'}</button>
         </form>}
         {error && <p role="alert">{error}</p>}
       </div>

@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from .schemas import Change, ProposedSession, Reference, Request
 from .scheduling import (
-    ACTIVE_TASKS, MINUTE, WEEKDAYS, Commitment, Work, commitments, dates, effective_horizon,
+    ACTIVE_TASKS, DAY, MINUTE, WEEKDAYS, Commitment, Work, commitments, dates, effective_horizon,
     hard_window_ok, local_instant, preferred_window_ok, spent, subject_blocked, subject_restrictions, task_deadline,
 )
 
@@ -53,6 +53,8 @@ def move_targets(request: Request) -> set[str]:
             if (not slot or slot.start < context.generated_at or not first <= session.date <= last
                     or session.status != "Scheduled" or session.complete or session.id in options.locked_session_ids):
                 continue
+            if session.category == "Career" and any(e.category == "Exam" and e.date == session.date for e in context.events):
+                results.add(session.id)
             if issue.kind == "DEADLINE_CHANGED" and issue.task_id and session.task_id == issue.task_id:
                 task = tasks.get(issue.task_id)
                 if task and task.status in ACTIVE_TASKS and task.date:
@@ -108,6 +110,7 @@ def minimal_moves(request: Request, occupied: list[Commitment]) -> tuple[list[Ch
     zone = ZoneInfo(context.student.timezone)
     first, last = effective_horizon(context, options)
     targets = move_targets(request)
+    exams = {e.date for e in context.events if e.category == "Exam"}
     restrictions = subject_restrictions(context)
     # A future block linked to closed work can be released. This remains a proposal.
     cancellations = sorted(cancellation_targets(request))[:5]
@@ -146,7 +149,12 @@ def minimal_moves(request: Request, occupied: list[Commitment]) -> tuple[list[Ch
                     continue
             if availability.days.get(WEEKDAYS[day.weekday()], 0) - spent(other, day, zone) < duration:
                 continue
-            for minute in range(0, 1441 - duration, 15):
+            if session.category == "Career" and (day in exams or session.date in exams and day <= session.date):
+                continue
+            starts = set(range(0, 1441 - duration, 15))
+            for window in (availability.windows or {}).get(WEEKDAYS[day.weekday()], []):
+                starts.update((window.start, window.end - duration))
+            for minute in sorted(starts):
                 end_minute = minute + duration
                 if (not hard_window_ok(options, context, day, minute, end_minute)
                         or subject_blocked(restrictions,session.subject_id,day,minute,end_minute)):
@@ -162,7 +170,8 @@ def minimal_moves(request: Request, occupied: list[Commitment]) -> tuple[list[Ch
             warnings.append(f"Session {session.id} has no feasible replacement in the requested horizon.")
             continue
         _, _, day, start, end = min(candidates)
-        explanation = "Move this affected session to a feasible slot while preserving its duration and linked work."
+        reason = "Keep exam day free for academics" if session.category == "Career" and session.date in exams else "Fit your updated availability and deadlines"
+        explanation = f"{reason}. Move {duration} min from {session.date} to {day}."
         if session.category not in {"Academic", "Assignment", "Examination", "Career", "Revision", "Project", "Other"}:
             warnings.append(f"Session {session.id} requires manual review.")
             continue

@@ -544,6 +544,11 @@ class Workflows:
         logging.getLogger("uvicorn.error").info(
             "request=%s schedule_ms=%d additions=%d moved=%d unallocated=%d capacity=%s",
             request.request_id, (perf_counter()-schedule_clock)*1000, len(changes),len(moves),len(unscheduled),can_add)
+        if unscheduled:
+            from .scheduling import extension_hint
+            hint = extension_hint(context, options, work, unscheduled, adjusted, changes)
+            if hint:
+                warnings.append(hint)
         if elapsed:
             unscheduled.extend(Unscheduled(source=item.reference, remaining_minutes=item.minutes) for item in elapsed)
             warnings.append("Some deadlines have already passed or fall before the requested horizon. Review those tasks separately.")
@@ -562,6 +567,18 @@ class Workflows:
                 change.session.explanation=graph.advice(change.session)
                 change.explanation=change.session.explanation
         for s in linked if selected=="replan" else []:
+            if s.status in {"Missed", "Cancelled", "Deferred"} or s.partial:
+                replacement = next((c for c in changes if c.session and (
+                    c.session.source.kind == "session" and c.session.source.id == s.id
+                    or s.task_id and c.session.task_id == s.task_id
+                    or s.milestone_id and c.session.milestone_id == s.milestone_id
+                    or s.subject_id and not s.task_id and not s.milestone_id and c.session.subject_id == s.subject_id
+                    and not c.session.task_id and not c.session.milestone_id)), None)
+                if replacement:
+                    slot = replacement.session
+                    reason = (f"Work from {s.date:%d %b} was unfinished. Resume on "
+                              f"{slot.date:%a %d %b} at {slot.starts_at:%H:%M} for {slot.planned_minutes} min.")
+                    replacement.explanation = reason
             if s.status=="Needs revision":
                 warnings.append(f"Review {s.title} before moving on. Check prerequisite examples, then retry with a simpler exercise.")
         history=[s for s in context.sessions if s.category!="Break" and (s.complete or s.status in {"Missed","Needs revision"})]

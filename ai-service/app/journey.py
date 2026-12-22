@@ -108,7 +108,7 @@ def related_roles(value):
     return [role.title() for _,role in sorted(ranked,key=lambda item:(-item[0],item[1]))[:3]]
 
 
-SKILL_DEPENDENCIES = {"spring":{"java","sql"}, "react":{"web","js"}, "integration":{"spring","react"},
+SKILL_DEPENDENCIES = {"spring":{"java","sql"}, "react":{"web","js"}, "client":{"web"}, "integration":{"spring","react","client"},
                       "ml-serving":{"ml"}, "ai-eval":{"ml"}, "ml":{"python","statistics"}, "pipelines":{"python","sql"}}
 
 
@@ -191,9 +191,38 @@ PRACTICE = {
 }
 
 
+def role_curriculum(direction):
+    """Apply supported preferences without changing the student's saved direction."""
+    role, _, stack = direction.partition(" | ")
+    base = match_role(role)
+    if not stack:
+        return CURRICULA.get(base)
+    if base != "java full stack developer":
+        return None
+    tools = {item.strip().casefold() for item in stack.split(",") if item.strip()}
+    clients = tools & {"react", "angular", "vue"}
+    databases = tools & {"mysql", "postgresql", "mongodb"}
+    if len(clients) > 1 or len(databases) > 1 or tools - clients - databases - {"java", "spring boot", "typescript"}:
+        return None  # Let the provider handle custom tools instead of silently dropping them.
+    frontend = next(iter(clients), "react").title()
+    database = {"mysql":"MySQL", "postgresql":"PostgreSQL", "mongodb":"MongoDB"}.get(next(iter(databases), ""))
+    rows = {row[0]: row for row in CURRICULA[base]}
+    if database:
+        if database == "MongoDB":
+            rows["sql"] = ("sql", "MongoDB", "Compare SQL tables with MongoDB documents and query an indexed collection", 180)
+            rows["spring"] = ("spring", "Spring Boot", "Build a Spring Boot REST API with Spring Data MongoDB", 240)
+        else:
+            rows["sql"] = ("sql", database, f"Design a {database} schema and validate SQL joins and transactions", 150)
+            rows["spring"] = ("spring", "Spring Boot", f"Persist a Spring Boot REST API in {database} using JPA", 240)
+    if frontend != "React" or "typescript" in tools:
+        language = " with TypeScript" if "typescript" in tools else ""
+        rows["react"] = ("client", frontend, f"Create a {frontend} view{language} that handles loading and API errors", 210)
+    return list(rows.values())
+
+
 def curated_roadmap(direction, request, today, target, transition=False, curriculum=None):
     if curriculum is None:
-        curriculum = CURRICULA.get(match_role(direction))
+        curriculum = role_curriculum(direction)
     if not curriculum:
         return None
     skills = request.context.student.skills
@@ -217,10 +246,13 @@ def curated_roadmap(direction, request, today, target, transition=False, curricu
         first = today + timedelta(days=index * span // len(curriculum))
         last = today + timedelta(days=max(index * span // len(curriculum), (index + 1) * span // len(curriculum) - 1))
         assess = skill.casefold() in advanced
+        activities = PRACTICE.get(key, [title, "Validate the result and record findings."])
+        if key in {"sql", "spring"} and "MongoDB" in title:
+            activities = [title, "Test document validation and verify the stored values."]
         milestone = ProposedMilestone(id=f"curated-{key}", title=title, description=title, skills=[skill],
             estimated_minutes=max(30, effort // 2) if assess else effort, earliest_date=first, latest_date=last,
             priority="Normal", prerequisites=prerequisite,
-            activities=PRACTICE.get(key, [title, "Validate the result and record findings."]),
+            activities=activities,
             criteria=["Demonstrate the stated objective and record one reproducible check."],
             explanation="Assessment estimate for a self-reported advanced skill." if assess else "Curated learning effort estimate.")
         milestones.append(milestone)

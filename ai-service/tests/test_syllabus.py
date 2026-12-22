@@ -65,6 +65,22 @@ def test_actual_image_only_pdf_without_ocr(monkeypatch):
     assert any("Tesseract" in warning for warning in result["warnings"])
 
 
+def test_regulation_shared_code_and_wrapped_titles():
+    from app.syllabus import parse
+    header = "B.Tech - CSE R23 Regulation\n"
+    result = parse([
+        header + "III B.Tech I Semester\n23A05503 COMPILERS L T P C\nUnit-I: Parsing 12 Hrs\nParse\ntrees, Grammars",
+        header + "23A05503\nQUANTUM TECHNOLOGIES\nAND APPLICATIONS\nL T P C\nUNIT \u2013 I 9 Hrs\nQubits, Measurement",
+        header + "Unit 2: Computing\nSuperposition\nTextbooks:\nIgnore"])
+    first, second = result["subjects"]
+    assert not result["warnings"]
+    assert first["code"] == second["code"] == "23A05503"
+    assert first["semester"] == second["semester"] == "5"
+    assert second["title"] == "QUANTUM TECHNOLOGIES AND APPLICATIONS"
+    assert [t["title"] for t in first["units"][0]["topics"]] == ["Parse trees", "Grammars"]
+    assert [u["page"] for u in second["units"]] == [2, 3]
+
+
 def test_page_boundaries_and_two_digit_unit_numbers():
     from app.syllabus import parse
     result = parse(["CS301 Databases\nCredits: 4",

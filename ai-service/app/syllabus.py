@@ -9,12 +9,53 @@ import subprocess
 import sys
 from collections import Counter
 
-UNIT = re.compile(r"^(?:unit|module|chapter|block)\s*[-:.]?\s*(\d+|[IVXLCDM]+)\b\s*[-:.\s]*(.*)", re.I)
+UNIT = re.compile(r"^(?:unit|module|chapter|block)\s*[-:.\u2013\u2014]?\s*(\d+|[IVXLCDM]+)\b\s*[-:.\s]*(.*)", re.I)
 COURSE = re.compile(r"^(?:course|subject|paper)\s*(?:name|title)?\s*[:\-]\s*(.+)", re.I)
-CODE = re.compile(r"^(?:(?:course|subject|paper)\s*code\s*[:\-]?\s*)?([A-Z]{2,6}[- ]?\d{2,5}[A-Z0-9]{0,4}|\d{2}[A-Z]{2,5}\d{2,5}[A-Z]?)\b[ :\-–]*(.*)",re.I)
+CODE = re.compile(r"^(?:(?:course|subject|paper)\s*code\s*[:\-]?\s*)?([A-Z]{2,6}[- ]?\d{2,5}[A-Z0-9]{0,4}|\d{2}[A-Z]{1,5}\d{2,5}[A-Z]?)\b[ :\-–]*(.*)",re.I)
 STOP = re.compile(r"^(?:text\s*books?|reference(?: books?|s)?|bibliography|course (?:objectives?|outcomes?)|learning outcomes?|suggested readings?|recommended books?|web resources|assessment pattern)\b",re.I)
 TERM = re.compile(r"^(?:semester\s*[:\-]?\s*(\d+|[ivx]+)|(\d+|[ivx]+)(?:st|nd|rd|th)?\s*(?:sem|semester))\b",re.I)
 NUM = "I II III IV V VI VII VIII IX X XI XII".split()
+
+
+
+def regulation_rows(rows):
+    """Read B.Tech semester and course tables, retaining page-local source text."""
+    result = []
+    i = 0
+    while i < len(rows):
+        row = rows[i]
+        i += 1
+        if re.match(r"^B\.Tech.*Regulation$", row, re.I) or row.isdigit():
+            continue
+        term = re.fullmatch(r"(IV|I{1,3}) B\.Tech (II?) Semester", row, re.I)
+        if term:
+            result.append(f"Semester {2 * NUM.index(term[1].upper()) + len(term[2])}")
+            continue
+        code = CODE.match(row)
+        if code and code[1][0].isdigit():
+            parts = [re.sub(r"\s+L T P C$", "", code[2])]
+            while i < len(rows) and rows[i].isupper() and not UNIT.match(rows[i]) and rows[i] != "L T P C":
+                parts.append(rows[i])
+                i += 1
+            result.append(code[1] + " " + " ".join(parts).strip())
+            continue
+        if not UNIT.match(row):
+            # Keep stop markers and explicitly labelled headings for the general parser.
+            if STOP.match(row) or COURSE.match(row) or CODE.match(row) or TERM.match(row):
+                result.append(row)
+            continue
+        heading = re.sub(r"\s+\d+ Hrs?\.?$", "", row, flags=re.I)
+        if i < len(rows) and re.search(r"Lecture:\s*\d+ Hrs?", rows[i], re.I):
+            heading = heading.rstrip(":") + " " + re.split("Lecture:", rows[i], flags=re.I)[0].strip()
+            i += 1
+        # A trailing delimiter keeps commas in table headings out of the topic list.
+        result.append(heading.rstrip(":") + ":")
+        body = []
+        while i < len(rows) and not (UNIT.match(rows[i]) or STOP.match(rows[i]) or CODE.match(rows[i])):
+            body.append(rows[i])
+            i += 1
+        result.extend(re.split(r"(?<=\.)\s*(?=[A-Z])|(?<=\))\s+(?=[A-Z])", " ".join(body)))
+    return result
 
 
 def parse(pages):
@@ -22,6 +63,10 @@ def parse(pages):
     lines = []
     for page in pages:
         rows = [" ".join(row.split()) for row in page.splitlines() if row.strip()]
+        if rows and re.match(r"^B\.Tech.*Regulation$", rows[0], re.I):
+            rows = rows[1:]
+            if any(re.match(r"^\d{2}[A-Z]\d{5}[A-Z]?\b", row, re.I) or UNIT.match(row) for row in rows):
+                rows = regulation_rows(rows)
         common.update(set(rows[:1]+rows[-1:]))
         lines.append(rows)
     subjects, warnings, uncertain = [], [], []
@@ -33,7 +78,7 @@ def parse(pages):
     overflow = False
     source_pages = [" ".join(text.split()) for text in pages]
     for page, rows in enumerate(lines,1):
-        if not rows:
+        if not pages[page-1].strip():
             warnings.append(f"Page {page} has no readable text. Review the original.")
         for index, row in enumerate(rows):
             raw = row.strip(" |•·")
@@ -57,7 +102,7 @@ def parse(pages):
             if header or named:
                 if header:
                     new_code, new_title = header.groups()
-                    if subject and subject["code"] == new_code:
+                    if subject and subject["code"] == new_code and (not new_title or subject["title"].casefold() == new_title.casefold()):
                         continue
                     if header_page and not subject and code and code != new_code:
                         warnings.append(f"Page {header_page} has a course heading without units.")
@@ -139,7 +184,7 @@ def parse(pages):
         warnings.insert(0,f"Page {header_page} has a course heading without units.")
     seen=set()
     for subject in subjects:
-        key=(subject["semester"],(subject["code"] or subject["title"]).casefold())
+        key=(subject["semester"],(subject["title"] or subject["code"]).casefold())
         if key in seen:
             warnings.append(f"Possible duplicate subject on page {subject['page']}.")
         seen.add(key)
@@ -215,7 +260,7 @@ def extract(data,limit,emit):
     emit({"stage":"Identifying subjects and extracting units"})
     result=parse(pages)
     emit({"stage":"Checking topic sources"})
-    result.update(pages=len(pages),fingerprint=hashlib.sha256(data).hexdigest())
+    result.update(parserVersion=2,pages=len(pages),fingerprint=hashlib.sha256(data).hexdigest())
     result["warnings"]=notes+result["warnings"]
     if len(json.dumps(result))>4000000:
         raise ValueError("Review a smaller selection of pages.")

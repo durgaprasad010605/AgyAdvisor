@@ -477,7 +477,8 @@
 .course-page>.text-link+.document-section {margin-top:16px}
 .coverage-groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:24px;margin:20px 0}
 .coverage-groups section {display:grid;gap:8px}
-dialog.compose-dialog[open] {height:fit-content;grid-template-rows:auto minmax(0,auto);max-height:92dvh;width:min(640px,94vw);border-radius:20px;padding:20px}
+dialog.compose-dialog[open] {display:flex;flex-direction:column;height:auto;max-height:92dvh;overflow:auto;overscroll-behavior:contain;width:min(640px,94vw);border-radius:20px;padding:20px}
+dialog.compose-dialog .workspace-editor-body {min-height:0;overscroll-behavior:contain}
 dialog.syllabus-dialog {width:min(850px,95vw)}
 .form-extras {min-width:0;border-block:1px solid var(--border);padding-block:12px}
 .form-extras summary {font-weight:600;color:var(--link)}
@@ -648,6 +649,7 @@ dialog.syllabus-dialog {width:min(850px,95vw)}
 .entry-tabs a[aria-current] {color:var(--link);box-shadow:0 2px var(--link)}
 .entry-caption {text-align:right;align-self:flex-end;color:white;font-size:clamp(48px,6vw,106px);font-weight:480;line-height:.94;letter-spacing:-.065em}
 .entry-caption em {font:italic 400 1.17em/1 var(--display);letter-spacing:-.045em}
+:root[data-theme=light] .setup-sun,:root[data-theme=dark] .setup-moon {display:none}
 .welcome {padding:0 clamp(16px,4vw,60px) 64px}
 .welcome .onboard-content,.settings-detail {max-width:875px;margin:24px auto;min-width:0;width:100%}
 .welcome-track {display:flex;gap:8px;justify-content:space-between;padding:0 8px 24px}
@@ -675,6 +677,23 @@ dialog.syllabus-dialog {width:min(850px,95vw)}
 .editor-fields .day-windows>button {font-size:12px;justify-self:end}
 .editor-fields .choice-grid {display:flex;flex-wrap:wrap;gap:8px}
 .editor-fields .choice-grid .chip {min-height:36px;font-size:13px;border-radius:25px;padding:8px 14px}
+.career-target,.career-tools {display:grid;min-width:0;gap:12px}
+.career-target .field input {width:100%}
+.career-field,.tool-row {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.career-field {justify-content:space-between;font-size:14px;color:var(--muted)}
+.career-field strong {color:var(--link);margin-left:6px}
+.career-tools {border:1px solid var(--border);border-radius:16px;padding:clamp(14px,2vw,22px);background:var(--surface)}
+.career-tools h3 {display:flex;align-items:center;gap:10px;font-size:17px;margin:0 0 6px}
+.career-tools h3 small {font-size:12px;background:var(--raised);padding:3px 8px;border-radius:20px}
+@media (max-width:600px) {
+  .tool-row {display:grid;gap:8px}
+  .career-tools .tool-row .chip {padding-inline:10px}
+}
+.career-tools small,.career-tools p {font-size:14px;font-weight:400;color:var(--muted)}
+.tool-row {border-top:1px solid var(--border);padding-top:12px}
+.tool-row strong {font-size:14px;font-weight:550;flex:0 0 100px}
+.career-tools .chip[aria-pressed=true] {background:var(--pale);border-color:var(--accent);color:var(--link)}
+.custom-interest[open]>.choice-grid,.custom-interest[open]>.inline-fields {margin-bottom:14px}
 .custom-interest summary {color:var(--link);font-size:13px}
 .custom-interest[open] summary {margin-bottom:12px}
 .settings-detail .editor-fields,.welcome-step .editor-fields {gap:20px}

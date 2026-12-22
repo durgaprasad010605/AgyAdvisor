@@ -5,12 +5,12 @@ import { Field } from '../account/Fields'
 import { uiPreview } from '../../context/mode'
 import { useWorkspace } from '../../hooks/useWorkspace'
 import { errorMessage } from '../../services/api'
-import { careerGoal, priorities, studyTime, weekdays, type Academic, type Availability, type Career, type Goals, type Priority, type Profile, type Sections, type Skill, type Skills, type Weekday } from '../../types/profile'
+import { priorities, studyTime, weekdays, type Academic, type Availability, type Career, type Goals, type Priority, type Profile, type Sections, type Skill, type Skills, type Weekday } from '../../types/profile'
 
 export const sectionTitles = { academic: 'College', career: 'Career', skills: 'Skills', availability: 'Study hours', goals: 'Goals' }
 export const sectionDescriptions = {
   academic: 'Tell us where you study and what you’re working toward.',
-  career: 'Pick your interests, then choose one to focus on.',
+  career: 'Choose a role or start with a field you want to explore.',
   skills: 'Add skills you already have and skills you’re learning.',
   availability: 'Choose your study days and how much time you have.',
   goals: 'Describe what you want to achieve and how you prefer to learn.',
@@ -31,33 +31,53 @@ const paths: Record<string,string[]> = {
   'Networking and IT Infrastructure':['IT Support Engineer'],
 }
 
-function Specialization({domain,value,onChange}:{domain:string;value:string;onChange:(s:string)=>void}){
-  const [role,stack='']=value.split(' | ')
-  const roles=paths[domain] || Object.values(paths).flat()
-  const fixed=/^ME[RAV]N Stack$/i.test(role)
-  const full=/full stack/i.test(role)
-  const choices=[...(full?['React','Angular','Vue','TypeScript']:[]),
-    ...(/python full|custom full/i.test(role)?['Django','FastAPI']:[]),
-    ...(/java full|custom full/i.test(role)?['Spring Boot']:[]),
-    ...(/full stack|backend|django|fastapi|spring boot/i.test(role)?['MySQL','PostgreSQL','MongoDB']:[])]
-  const selected=stack.split(',').map(x=>x.trim()).filter(Boolean)
-  const groups=[['React','Angular','Vue'],['Django','FastAPI','Spring Boot'],['MySQL','PostgreSQL','MongoDB']]
-  const combine=(s:string)=>onChange(s?role+' | '+s:role)
-  return <div className="content-stack">
-    <Field label="Role or specialization"><input list="career-roles" placeholder="Search roles or enter your own" maxLength={100} value={role} onChange={e=>onChange(e.target.value)}/></Field>
-    <datalist id="career-roles">{roles.map(r=><option key={r} value={r}/>)}</datalist>
-    <div className="choice-grid">{roles.filter(r=>!role || r.toLowerCase().includes(role.toLowerCase())).slice(0,5).map(r=><button className="chip" type="button" aria-pressed={role===r} key={r} onClick={()=>onChange(r)}>{r}</button>)}</div>
-    {role && !fixed && role.length<96 && <>
-      <Field label="Required technologies (optional)"><input maxLength={97-role.length} value={stack} placeholder="Separate choices with commas" onChange={e=>combine(e.target.value)}/></Field>
-      <div className="choice-grid">{choices.map(t=>{
-        const group=groups.find(g=>g.includes(t)) || [t]
-        const next=[...selected.filter(x=>!group.includes(x)),...selected.includes(t)?[]:[t]].join(', ')
-        return <button type="button" className="chip" key={t} disabled={next.length+role.length>97} aria-pressed={selected.includes(t)} onClick={()=>combine(next)}>{t}</button>
-      })}</div>
-    </>}
-    {role && <small>{domain} → {role} {fixed?'· MongoDB, Express, '+({R:'React',A:'Angular',V:'Vue'}[role[2] as 'R'|'A'|'V'])+', Node.js':stack && '· '+stack}</small>}
-  </div>
+const javaFullStack = 'Java Full Stack Developer'
+const frontendTools = ['React','Angular','Vue']
+const backendTools = ['Django','FastAPI','Spring Boot']
+const databaseTools = ['MySQL','PostgreSQL','MongoDB']
+const allRoles = Object.values(paths).flat()
+const roleKey = (role: string) => role.trim().replace(/full-stack/i, 'full stack').toLowerCase()
+function fieldFor(role: string) {
+  return Object.keys(paths).find(field => paths[field].some(r => roleKey(r) === roleKey(role)))
 }
+
+function Technologies({role, stack, change}: {role:string; stack:string; change:(stack:string)=>void}) {
+  const java = roleKey(role) === roleKey(javaFullStack)
+  const full = /full[- ]stack/i.test(role)
+  const fixed = /^ME[RAV]N Stack$/i.test(role)
+  const groups = [
+    {label:'Frontend', choices: full ? frontendTools : []},
+    {label:'Backend', choices: /python full|custom full/i.test(role) ? (/custom/i.test(role) ? backendTools : backendTools.slice(0,2)) : []},
+    {label:'Database', choices: full || /backend|django|fastapi|spring boot/i.test(role) ? databaseTools : []},
+    {label:'Extra', choices: full ? ['TypeScript'] : []},
+  ].filter(group => group.choices.length)
+  const selected = stack.split(',').map(t => t.trim()).filter(Boolean)
+  const has = (choices:string[], tool:string) => choices.some(t => t.toLowerCase() === tool.toLowerCase())
+  const extras = selected.filter(t => !groups.some(g => has(g.choices,t)) && !(java && /^spring boot$/i.test(t)))
+  const limit = 97 - role.length
+  if (fixed) return <p className="fine">Includes MongoDB, Express, {({R:'React',A:'Angular',V:'Vue'}[role[2].toUpperCase()])} and Node.js.</p>
+  if (limit < 1) return null
+  return <section className="career-tools">
+    <div><h3>Tools to learn <small>Optional</small></h3>
+      {java && <p>Java and Spring Boot are included.</p>}
+      {!!groups.length && <p>Pick one per row or leave it to the planner.</p>}
+    </div>
+    {groups.map(({label,choices}) => <div className="tool-row" role="group" aria-label={label} key={label}>
+      <strong>{label}</strong><div className="choice-grid">{choices.map(t => {
+        const active = has(selected,t)
+        const next = [...selected.filter(x => !has(choices,x)), ...(active ? [] : [t])].join(', ')
+        return <button type="button" className="chip" key={t} disabled={next.length>limit}
+          aria-pressed={active} onClick={()=>change(next)}>{active && <span aria-hidden="true">&#10003; </span>}{t}</button>
+      })}</div>
+    </div>)}
+    <details className="custom-interest" open={!!extras.length || !groups.length}>
+      <summary>Customize tools</summary>
+      <Field label="Tools, separated by commas"><input maxLength={limit} value={stack} placeholder="e.g. Git, Docker"
+        onChange={e=>change(e.target.value)} /></Field>
+    </details>
+  </section>
+}
+
 const degrees = ['B.Tech', 'B.E.', 'B.Sc.', 'B.S. (4 years)', 'B.A.', 'B.Com.', 'BBA', 'BCA', 'LL.B.', 'B.Des.', 'MBBS', 'MBA', 'MCA', 'M.Tech', 'M.Sc.', 'M.A.', 'Diploma']
 const departments = ['Computer Science', 'Electrical Engineering', 'Mechanical Engineering', 'Civil Engineering', 'Mathematics', 'Physics', 'Life Sciences', 'Commerce', 'Business Administration', 'Economics', 'Humanities', 'Design', 'Law', 'Medicine']
 const skillOptions = ['Java', 'Python', 'JavaScript', 'TypeScript', 'C++', 'SQL', 'React', 'Spring Boot', 'Git', 'Linux', 'Data structures', 'Machine learning', 'Docker', 'AWS', 'Networking', 'UI design', 'Writing', 'Public speaking', 'Teamwork', 'Research', 'Project management']
@@ -66,14 +86,15 @@ export function label(value: string) {
   return value.charAt(0) + value.slice(1).toLowerCase().replaceAll('_', ' ')
 }
 
-function Editor<K extends keyof Sections>({ section, value, next, back, exit, children }: Navigation & {
-  section: K; value: Sections[K]; children: ReactNode
+function Editor<K extends keyof Sections>({ section, value, next, back, exit, children, validation }: Navigation & {
+  section: K; value: Sections[K]; children: ReactNode; validation?: string
 }) {
   const { save, notify } = useWorkspace()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (validation) return
     setBusy(true)
     setFailure('')
     try {
@@ -87,12 +108,12 @@ function Editor<K extends keyof Sections>({ section, value, next, back, exit, ch
   }
 
   return <form className="form-stack" onSubmit={submit}>
-    <Alert message={failure} />
+    <Alert message={validation || failure} />
     <fieldset className="editor-fields" disabled={busy}>{children}</fieldset>
     <div className="form-actions">
       {back && <button className="btn secondary" type="button" onClick={back} disabled={busy}>Back</button>}
-      <button className="btn primary" disabled={busy}>{busy ? 'Saving…' : uiPreview ? 'Apply for preview' : next ? 'Save and continue' : 'Save changes'}</button>
-      {exit && <button className="btn secondary" value="exit" disabled={busy}>Save and exit</button>}
+      <button className="btn primary" disabled={busy || !!validation}>{busy ? 'Saving…' : uiPreview ? 'Apply for preview' : next ? 'Save and continue' : 'Save changes'}</button>
+      {exit && <button className="btn secondary" value="exit" disabled={busy || !!validation}>Save and exit</button>}
     </div>
   </form>
 }
@@ -114,32 +135,73 @@ export function AcademicEditor({ initial, ...navigation }: Navigation & { initia
 export function CareerEditor({ initial, ...navigation }: Navigation & { initial: Career | null }) {
   const [data, set] = useState<Career>(initial ?? { interests: [], primary: '' })
   const [custom, setCustom] = useState('')
+  const [role,stack=''] = (data.role ?? '').split(' | ')
   const options = Array.from(new Set([...careers, ...data.interests]))
-  function toggle(interest: string) {
-    if (data.interests.includes(interest)) {
-      const interests = data.interests.filter(item => item !== interest)
-      set({ ...data, interests, primary: data.primary === interest ? '' : data.primary })
-    } else if (interest === undecided) {
-      set({ ...data, interests: [undecided], primary: undecided, role: '', goal: '' })
-    } else if (data.interests.length < 15) {
-      set({ ...data, interests: [...data.interests.filter(item => item !== undecided), interest], primary: data.primary === undecided ? '' : data.primary })
+  const field = fieldFor(role)
+  const exploring = data.primary === undecided
+  const suggestions = role ? allRoles.filter(r=>roleKey(r).includes(roleKey(role))) :
+    data.primary === 'Web Development' ? [javaFullStack, ...paths[data.primary].filter(r=>r!==javaFullStack)] :
+    paths[data.primary] || [javaFullStack,'Data Analyst','Machine Learning Engineer','Frontend Developer']
+  function focus(primary:string, nextRole = data.role) {
+    if (primary === undecided) {
+      set({...data, interests:[undecided], primary, role:'', goal:''})
+      return
     }
+    const interests = data.interests.filter(i=>i!==undecided)
+    if (primary && !interests.includes(primary)) interests.push(primary)
+    set({...data, primary, interests, role:nextRole})
   }
-  return <Editor section="career" value={data} {...navigation}>
-    <div className="choice-grid" role="group" aria-label="Career interests">
-      {options.map(option => <button key={option} type="button" className="chip" aria-pressed={data.interests.includes(option)} onClick={() => toggle(option)}>{option}</button>)}
-    </div>
-    <details className="custom-interest"><summary>My interest isn’t listed</summary><div className="inline-fields"><Field label="Other interest"><input value={custom} maxLength={100} onChange={e => setCustom(e.target.value)} /></Field><button type="button" className="btn secondary" disabled={!custom.trim() || options.some(item => item.toLowerCase() === custom.trim().toLowerCase()) || data.interests.length >= 15} onClick={() => { toggle(custom.trim()); setCustom('') }}><Plus size={17} /> Add interest</button></div></details>
-    <Field label="Main interest"><select required value={data.primary} onChange={e => set({ ...data, primary: e.target.value, role: e.target.value === data.primary ? data.role : '', goal: e.target.value === data.primary ? data.goal : '' })}><option value="">Choose an interest</option>{data.interests.map(item => <option key={item}>{item}</option>)}</select></Field>
-    <div className="form-grid">
-      {data.primary !== undecided && <>
-        <Specialization domain={data.primary} value={data.role ?? ''} onChange={role=>set({...data,role})}/>
-        <Field label="Career goal (optional)"><input maxLength={300} value={data.goal ?? ''} onChange={e => set({ ...data, goal: e.target.value })} /></Field>
+  function chooseRole(next:string) {
+    const primary = fieldFor(next) || (exploring ? '' : data.primary)
+    const unchanged = roleKey(next) === roleKey(role)
+    focus(primary, unchanged && stack ? next.trim()+' | '+stack : next)
+  }
+  function toggle(interest:string) {
+    if (!data.primary || exploring) return focus(interest)
+    const interests = data.interests.includes(interest)
+      ? data.interests.filter(i=>i!==interest) : [...data.interests,interest]
+    set({...data, interests})
+  }
+  const tools = new Set(stack.toLowerCase().split(',').map(t=>t.trim()))
+  if (roleKey(role)===roleKey(javaFullStack)) tools.add('spring boot')
+  const conflicts = [frontendTools,backendTools,databaseTools].find(group=>
+    group.filter(tool=>tools.has(tool.toLowerCase())).length>1)
+  return <Editor section="career" value={data} {...navigation}
+    validation={role.includes('|') ? 'Enter the role here and add tools below.' :
+      data.interests.length>15 ? 'Keep up to 15 interests. Remove one under Other interests.' :
+      conflicts ? 'Choose only one of these tools: '+conflicts.join(', ')+'.' : undefined}>
+    <div className="career-target">
+      <Field label="Which role are you aiming for?"><input type="search" list="career-roles" autoComplete="off" placeholder="Search roles or type your own" maxLength={100}
+        value={role} onChange={e=>chooseRole(e.target.value)}/></Field>
+      <datalist id="career-roles">{allRoles.map(r=><option key={r} value={r}/>)}</datalist>
+      {!field && <div className="choice-grid">{suggestions.slice(0,5).map(r=>
+        <button className="chip" type="button" key={r} onClick={()=>chooseRole(r)}>{r}</button>)}</div>}
+      {field && data.primary ? <div className="career-field">
+        <span>Career field <strong>{data.primary}</strong></span>
+        <button className="text-link" type="button" onClick={()=>chooseRole('')}>Change role</button>
+      </div> : <>
+        <Field label={role ? 'Career field' : 'Or start with a field'}><select required value={data.primary} onChange={e=>focus(e.target.value)}>
+          <option value="" disabled>Choose a field</option>{options.map(item=><option key={item}>{item}</option>)}
+        </select></Field>
+        {exploring && <p className="fine">You can plan your subjects now and choose a career later.</p>}
       </>}
-      <Field label="Target date or timeline"><input type={data.timeline && !/^\d{4}-\d{2}-\d{2}$/.test(data.timeline)?'text':'date'} maxLength={100} value={data.timeline ?? ''} onChange={e => set({ ...data, timeline: e.target.value })} /></Field>
-      <Field label="Where are you now?"><select value={data.preparation ?? ''} onChange={e => set({ ...data, preparation: e.target.value })}><option value="">Select if applicable</option>{['Exploring options', 'Getting started', 'Building skills', 'Preparing applications', 'Applying or interviewing'].map(option => <option key={option}>{option}</option>)}</select></Field>
     </div>
-
+    {role.trim() && !exploring && <Technologies role={role} stack={stack} change={s=>set({...data,role:s ? role+' | '+s : role})}/>}
+    {!exploring && <div className="form-grid">
+      <Field label="Current stage (optional)"><select value={data.preparation ?? ''} onChange={e => set({ ...data, preparation: e.target.value })}><option value="">Choose a stage</option>{['Exploring options', 'Getting started', 'Building skills', 'Preparing applications', 'Applying or interviewing'].map(option => <option key={option}>{option}</option>)}</select></Field>
+      <Field label="Target date (optional)"><input type={data.timeline && !/^\d{4}-\d{2}-\d{2}$/.test(data.timeline)?'text':'date'} maxLength={100} value={data.timeline ?? ''} onChange={e => set({ ...data, timeline: e.target.value })} /></Field>
+    </div>}
+    <details className="custom-interest">
+      <summary>Other interests and goals (optional)</summary>
+      <p className="fine">Only your chosen role or field guides this roadmap.</p>
+      <div className="choice-grid">{options.filter(o=>o!==undecided && o!==data.primary).map(o=>
+        <button key={o} type="button" className="chip" aria-pressed={data.interests.includes(o)}
+          disabled={data.interests.length>=15 && !data.interests.includes(o)} onClick={()=>toggle(o)}>{o}</button>)}</div>
+      <div className="inline-fields"><Field label="Custom interest"><input value={custom} maxLength={100} onChange={e=>setCustom(e.target.value)}/></Field>
+        <button type="button" className="btn secondary" disabled={!custom.trim() || options.some(item=>item.toLowerCase()===custom.trim().toLowerCase()) || data.interests.length>=15} onClick={()=>{toggle(custom.trim());setCustom('')}}><Plus size={17}/> Add interest</button>
+      </div>
+      {!exploring && <Field label="Personal goal"><input maxLength={300} value={data.goal ?? ''} onChange={e=>set({...data,goal:e.target.value})}/></Field>}
+    </details>
   </Editor>
 }
 
@@ -195,6 +257,18 @@ export function AvailabilityEditor({ initial, ...navigation }: Navigation & { in
         {label(day.slice(0,3))}<small>{day in data.days?data.days[day]+'m':'Off'}</small>
       </button>)}
     </div>
+    <h3>Study window</h3>
+    <p className="fine">Set a time range for selected days, then adjust individual days below. Daily minutes are a limit. A 45-minute task only needs 45 minutes.</p>
+    <button type="button" className="btn secondary" disabled={!total} onClick={() => {
+      const days = {...data.days}, windows = {...data.windows}
+      for (const day of weekdays) {
+        if (!(day in days)) continue
+        days[day] = Math.min(days[day] ?? 0, 180)
+        windows[day] = [{start: 1080, end: 1260}]
+      }
+      set({...data, days, windows, preferredTime: 'EVENING'})
+    }}>Set all selected days to 6 PM - 9 PM</button>
+    <p className="fine">This replaces their time slots and caps each day at 180 minutes. Save to apply.</p>
     <h3>{Math.floor(total/60)}h {total%60}m a week</h3>
     <div className="weekday-list">{weekdays.filter(day=>day in data.days).map(day=><div key={day} className="weekday">
         <strong>{label(day)}</strong>
@@ -205,7 +279,7 @@ export function AvailabilityEditor({ initial, ...navigation }: Navigation & { in
             <Field label={`Window ${index + 1} end`}><input type="time" required value={range.end < 0 ? '' : studyTime(range.end % 1440)} onChange={e => updateWindow(day, index, 'end', e.target.value)} /></Field>
             <button type="button" className="icon-btn" aria-label={`Remove ${label(day)} window ${index + 1}`} onClick={() => set({ ...data, windows: { ...data.windows, [day]: data.windows?.[day]?.filter((_, position) => position !== index) } })}><X size={17} /></button>
           </div>)}
-          <button type="button" className="btn secondary" disabled={(data.windows?.[day]?.length ?? 0) >= 6} onClick={() => set({ ...data, windows: { ...data.windows, [day]: [...(data.windows?.[day] ?? []), { start: -1, end: -1 }] } })}><Plus size={16} /> Add time slot</button>
+          <button type="button" className="btn secondary" disabled={(data.windows?.[day]?.length ?? 0) >= 6} onClick={() => set({ ...data, windows: { ...data.windows, [day]: [...(data.windows?.[day] ?? []), { start: 1080, end: 1260 }] } })}><Plus size={16} /> Add time slot</button>
         </div>
     </div>)}</div>
     <h3>Session preferences</h3><div className="form-grid">
@@ -240,7 +314,7 @@ export function ReviewSections({ profile, onEdit }: { profile: Profile; onEdit?:
   const { academic, career, skills, availability, goals } = profile
   const summaries = [
     academic && [academic.university, academic.college, `${academic.degree} · ${academic.branch}`, `Year ${academic.year} · Semester ${academic.semester}`, academic.graduationYear && `Expected graduation in ${academic.graduationYear}`, academic.regulation],
-    career && [careerGoal(career), career.interests.join(', '), career.role, career.timeline, career.preparation],
+    career && [career.role?.split(' | ')[0], career.interests.join(', '), career.role?.split(' | ')[1], career.goal, career.timeline, career.preparation],
     skills && [skills.startingFromScratch ? 'Starting from scratch' : skills.items.map(item => `${item.name} (${label(item.proficiency)})`).join(', '), skills.languages, skills.experience, skills.improvements],
     availability && [...weekdays.filter(day => day in availability.days).map(day => [`${label(day)} · ${availability.days[day]} min`, ...(availability.windows?.[day] ?? []).map(range => `${studyTime(range.start)}–${studyTime(range.end)}`)].join(' · ')), `${label(availability.preferredTime)} · ${availability.sessionMinutes}-minute sessions`, availability.breakMinutes != null && `${availability.breakMinutes}-minute breaks`, `Academics ${availability.academicShare}% · Career ${100 - availability.academicShare}%`],
     goals && [goals.priorities?.map(priority => priorities[priority]).join(', '), goals.focus && `${label(goals.focus)} focus`, goals.shortTerm, goals.longTerm, goals.timeline, goals.learning, goals.requirements],

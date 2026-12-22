@@ -42,6 +42,7 @@ export function PlanningAssistant({ kind, day, events, rollingOnly, revision, ca
   const [locked, setLocked] = useState<string[]>([])
   const [end, setEnd] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pollError, setPollError] = useState('')
   const [error, setError] = useState('')
   const retry = useRef<{ signature: string; key: string } | undefined>(undefined)
   const url = '/workspace/ai'
@@ -54,7 +55,7 @@ export function PlanningAssistant({ kind, day, events, rollingOnly, revision, ca
   useEffect(() => {
     if (uiPreview) return
     let active = true
-    const read = () => api<Entry[]>(query).then(rows => { if (active) {setEntries(rows);markLoaded(true)} }).catch(e => { if (active) setError(errorMessage(e)) })
+    const read = () => api<Entry[]>(query).then(rows => { if (active) {setEntries(rows);markLoaded(true);setPollError('')} }).catch(e => { if (active) setPollError(errorMessage(e)) })
     void read()
     const timer = running || kind === 'REPLAN' || kind === 'JOURNEY' || rollingOnly ? window.setInterval(read, running ? 2000 : 10000) : undefined
     return () => { active = false; window.clearInterval(timer) }
@@ -109,6 +110,7 @@ export function PlanningAssistant({ kind, day, events, rollingOnly, revision, ca
           <button key={q} type="button" onClick={()=>{setQuestion(q);inputRef.current?.focus()}}>{q}<ArrowUpRight size={15}/></button>)}
       </div>}
     </form>}
+    {pollError && <p role="status">{pollError}</p>}
     {kind==='REPLAN' && !events?.length && !visible.length && !error &&
       <div className="review-empty"><div aria-hidden="true">{[0,1,2].map(i=><span key={i}><i/><i/><i/></span>)}</div>
         <h3>Keep the sessions that work for you</h3>

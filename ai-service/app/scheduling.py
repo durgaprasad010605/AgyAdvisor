@@ -334,7 +334,9 @@ def hard_window_ok(parameters: Parameters, context: Context, day: date, start: i
         return False
     availability = context.student.availability
     preferred = (availability.windows or {}).get(WEEKDAYS[day.weekday()], []) if availability else []
-    return not parameters.strict_windows or not preferred or any(start >= w.start and end <= w.end for w in preferred)
+    if preferred:
+        return any(start >= w.start and end <= w.end for w in preferred)
+    return start >= 360
 
 
 def preferred_window_ok(context: Context, day: date, start: int, end: int) -> bool:
@@ -343,7 +345,7 @@ def preferred_window_ok(context: Context, day: date, start: int, end: int) -> bo
     if preferred:
         return any(start >= w.start and end <= w.end for w in preferred)
     bands = {"MORNING": (360, 720), "AFTERNOON": (720, 1080), "EVENING": (1080, 1440)}
-    begin, finish = bands.get(availability.preferred_time if availability else "", (0, 1440))
+    begin, finish = bands.get(availability.preferred_time if availability else "", (1080, 1260))
     return start >= begin and end <= finish
 
 
@@ -371,8 +373,9 @@ def allocate(context: Context, parameters: Parameters, work: list[Work], ranking
     subject_days: dict[tuple[str, date], list[Option]] = {}
     positions = {key: index for index, key in enumerate(ranking)}
     candidates = sorted(work, key=lambda item: (
-        item.deadline or datetime.max.replace(tzinfo=UTC), -PRIORITIES[item.priority],
+        item.category == "Career", item.deadline or datetime.max.replace(tzinfo=UTC), -PRIORITIES[item.priority],
         positions.get(item.key, 100), item.key))
+    exams = {event.date for event in context.events if event.category == "Exam"}
     eligible = candidates[:18]
     desired = availability.session_minutes if availability else 30
     for day in dates(first, last):
@@ -382,6 +385,8 @@ def allocate(context: Context, parameters: Parameters, work: list[Work], ranking
         existing = [item for item in occupied if item.start.astimezone(zone).date() <= day <= item.end.astimezone(zone).date()]
         intervals = []
         for item in eligible:
+            if item.category == "Career" and day in exams:
+                continue
             if (day in item.occupied_days or item.earliest and day < item.earliest
                     or item.deadline and item.deadline <= datetime.combine(day, time.min, zone)):
                 continue
@@ -429,7 +434,9 @@ def allocate(context: Context, parameters: Parameters, work: list[Work], ranking
                     if WEEKDAYS[day.weekday()] in item.preferred_days:
                         preference_bonus += 6
                     reward = 100 + 12 * PRIORITIES[item.priority] + 8 * urgency + max(0, 18 - positions.get(item.key, 18))
-                    costs.append(chosen * ((reward + preference_bonus + balance_bonus) * length - 14 - offset // 120))
+                    if item.category != "Career" and item.deadline:
+                        reward += 250
+                    costs.append(chosen * ((reward + preference_bonus + balance_bonus) * length - 25 - offset // 60))
         model.add_no_overlap(intervals)
         if day in by_day:
             model.add(sum(option.duration * option.selected for option in by_day[day]) <= limit)
@@ -513,3 +520,47 @@ def allocate(context: Context, parameters: Parameters, work: list[Work], ranking
     if status != cp_model.OPTIMAL:
         warnings.append("The solver stopped before proving optimality.")
     return changes, unscheduled, warnings
+
+
+def extension_hint(context, parameters, work, unscheduled, occupied, changes):
+    """Suggest one feasible local slot without changing the approved budget."""
+    availability = context.student.availability
+    zone = ZoneInfo(context.student.timezone)
+    first, last = effective_horizon(context, parameters)
+    bookings = occupied + [Commitment(s.id, s.starts_at.astimezone(UTC), s.ends_at.astimezone(UTC), True)
+                           for change in changes if (s := change.session)]
+    restrictions = subject_restrictions(context)
+    for item in sorted((w for w in work if w.deadline and w.category != "Career"), key=lambda w: w.deadline):
+        left = next((u.remaining_minutes for u in unscheduled if u.source == item.reference), 0)
+        if not left or item.deadline > datetime.combine(last + DAY, time.min, zone):
+            continue
+        length = item.block_minutes or min(left, availability.session_minutes)
+        for day in reversed(list(dates(first, last))):
+            weekday = WEEKDAYS[day.weekday()]
+            limit = availability.days.get(weekday, 0)
+            if not limit or day in item.occupied_days or item.earliest and day < item.earliest:
+                continue
+            if item.block_minutes and any(c.session and c.session.date == day and c.session.subject_id == item.subject_id for c in changes):
+                continue
+            used = spent(bookings, day, zone)
+            extra = max(0, used + length - limit)
+            if limit + extra > 720:
+                continue
+            windows = (availability.windows or {}).get(weekday, [])
+            anchor = max((w.end for w in windows), default=1080)
+            for start in sorted(range(360, 1441-length, 15), key=lambda m: (not hard_window_ok(parameters, context, day, m, m+length), abs(m-anchor))):
+                end = start + length
+                inside = hard_window_ok(parameters, context, day, start, end)
+                if (inside and not extra) or any(start < w.end and end > w.start for w in parameters.unavailable.get(day, [])):
+                    continue
+                a, b = local_instant(day, start, zone), local_instant(day, end, zone)
+                if (not a or not b or a < context.generated_at or b > item.deadline or b-a != length*MINUTE
+                        or subject_blocked(restrictions, item.subject_id, day, start, end)
+                        or any(a < slot.end and b > slot.start for slot in bookings)):
+                    continue
+                due = item.deadline.astimezone(zone)
+                change = f"raise the daily limit by {extra} min" if extra else "extend the study window"
+                return (f"{item.title} still needs {left} min before {due:%d %b %H:%M}. "
+                        f"On {day:%a %d %b} only, consider {a.astimezone(zone):%H:%M}-{b.astimezone(zone):%H:%M} "
+                        f"({length} min). To fit it, {change}" + (" and adjust the window" if extra and not inside else "")
+                        + ". This time has not been booked.")

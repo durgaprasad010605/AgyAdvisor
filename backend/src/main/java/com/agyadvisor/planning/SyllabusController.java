@@ -68,6 +68,7 @@ class SyllabusController {
                 expire(user);
                 var existing=db.queryForList("""
                     SELECT id FROM syllabus_imports WHERE user_id=? AND fingerprint=? AND status IN ('READING','REVIEW','SAVED')
+                    AND (status='READING' OR JSON_EXTRACT(result,'$.parserVersion')=2)
                     ORDER BY created_at DESC LIMIT 1
                     """,String.class,user,hash);
                 if(!existing.isEmpty()) return UUID.fromString(existing.get(0));
@@ -133,6 +134,7 @@ class SyllabusController {
 
     @PostMapping("/{id}/confirm")
     JourneyController.Initialization confirm(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,
+                                             @RequestParam(defaultValue="false") boolean deferPlanning,
                                              @Valid @RequestBody JourneyController.Setup setup) {
         long user=Long.parseLong(jwt.getSubject());
         tx.executeWithoutResult(status->{
@@ -143,13 +145,11 @@ class SyllabusController {
             var sources=new HashSet<String>();
             for(var s:result.path("subjects")) for(var u:s.path("units")) for(var t:u.path("topics"))
                 sources.add(t.path("page").asInt()+":"+t.path("original").asText());
-            var codes=new HashSet<String>();
             var ids=new HashSet<String>();
             for(var item:setup.subjects()) {
                 var subject=item.subject();
-                if((subject.code()!=null && !subject.code().isBlank() && !codes.add(subject.code().strip().toLowerCase(java.util.Locale.ROOT)))
-                    || (subject.id()!=null && !subject.id().isBlank() && !ids.add(subject.id())))
-                    throw new ResponseStatusException(BAD_REQUEST,"A subject or code was selected twice.");
+                if(subject.id()!=null && !subject.id().isBlank() && !ids.add(subject.id()))
+                    throw new ResponseStatusException(BAD_REQUEST,"A subject was selected twice.");
                 if(subject.units().isEmpty()) throw new ResponseStatusException(BAD_REQUEST,"Add at least one unit.");
                 for(var unit:subject.units()) {
                     if(unit.topics().isEmpty()) throw new ResponseStatusException(BAD_REQUEST,"Add topics to each unit.");
@@ -167,6 +167,7 @@ class SyllabusController {
             workspace.setup(user,setup.subjects());
             db.update("UPDATE syllabus_imports SET status='SAVED' WHERE user_id=? AND id=?",user,id.toString());
         });
+        if (deferPlanning) return new JourneyController.Initialization(null,null);
         try {
             return new JourneyController.Initialization(jobs.submitFor(user,new PlanningJobs.Input(setup.key(),
                     PlanningClient.Kind.JOURNEY,null,null,null,null,null)),null);

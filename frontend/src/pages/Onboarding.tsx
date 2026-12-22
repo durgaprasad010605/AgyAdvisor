@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, LogOut } from 'lucide-react'
+import { Check, LogOut, Moon, Sun } from 'lucide-react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Brand } from '../components/Brand'
 import { IntelligenceOrb } from '../components/IntelligenceOrb'
@@ -10,7 +10,7 @@ import { errorMessage } from '../services/api'
 import { onboardingSections } from '../types/profile'
 
 export function Onboarding() {
-  const { profile, user, finish, logout } = useWorkspace()
+  const { profile, user, finish, logout, save, toggleGuestTheme } = useWorkspace()
   const [step, setStep] = useState(profile?.step ?? 0)
   const [reviewEdit, setReviewEdit] = useState(false)
   const [failure, setFailure] = useState('')
@@ -30,6 +30,15 @@ export function Onboarding() {
     setBusy(true)
     try { await finish() }
     catch (error) { setFailure(errorMessage(error)) }
+    finally { setBusy(false) }
+  }
+  async function switchTheme() {
+    if (!profile) return
+    if (profile.settings.theme === 'SYSTEM') return toggleGuestTheme()
+    setBusy(true)
+    try {
+      await save('settings', { ...profile.settings, theme: profile.settings.theme === 'LIGHT' ? 'DARK' : 'LIGHT' })
+    } catch (error) { setFailure(errorMessage(error)) }
     finally { setBusy(false) }
   }
   async function leave() {
@@ -65,7 +74,11 @@ export function Onboarding() {
     <GoalsEditor initial={profile.goals} {...navigation} />,
   ]
   return <main className="welcome">
-    <header><Brand/><button type="button" className="btn secondary" disabled={busy} onClick={leave}><LogOut size={16}/> Sign out</button></header>
+    <header><Brand/><div className="page-actions">
+      <button className="icon-btn" type="button" aria-label="Toggle light and dark theme" disabled={busy} onClick={switchTheme}>
+        <Moon className="setup-moon" size={18}/><Sun className="setup-sun" size={18}/>
+      </button>
+      <button type="button" className="btn secondary" disabled={busy} onClick={leave}><LogOut size={16}/> Sign out</button></div></header>
     <div className="onboard-content">
       <ol className="welcome-track">{sections.map((title,index)=>
         <li key={title} aria-current={step===index?'step':undefined} data-done={index<profile.step}>

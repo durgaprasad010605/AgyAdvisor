@@ -1,5 +1,6 @@
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
+import { SyllabusImport } from './SyllabusImport'
 import { ConstraintForm } from './ConstraintForm'
 import { AvailabilityEditor, CareerEditor, SkillsEditor } from '../features/profile/Sections'
 import { effort, Feedback } from './Learning'
@@ -61,6 +62,7 @@ export function PlanningSetupPage() {
   const steps=['Subjects','Career goal','Study time','Review']
   useEffect(()=>{window.scrollTo({top:0,behavior:'instant'})},[step])
   const { profile, planning, refreshPlanning } = useWorkspace()
+  const [draftEdited, setDraftEdited] = useState(false)
   const [rows, setRows] = useState<{key:string;subject?:Subject}[]>(() => planning.subjects.length ? planning.subjects.map(s => ({key:s.id,subject:s})) : [{key:crypto.randomUUID(),subject:undefined}])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,8 +78,19 @@ export function PlanningSetupPage() {
       <ol>{steps.map((label,i)=><li key={label} aria-current={step===i?'step':undefined} data-past={step>i}>
         <span>{step>i?'✓':i+1}</span>{label}</li>)}</ol>
       <section className="sheet">
-        <h2>{['What are you studying?','Which career interests you?','When can you study?','Does this look right?'][step]}</h2>
-    <form className="content-stack planning-assistant" hidden={step!==0 && step!==3} onSubmit={async e => {
+        <h2>{['What are you studying?','Choose your career path','When can you study?','Does this look right?'][step]}</h2>
+    {step===0 && <SyllabusImport onImported={items=>{
+      setRows(current=>{
+        const keep = current.filter(row => row.subject || draftEdited || current.length>1 || !items.length)
+        const merged = keep.map(row=>{
+          const saved = items.find(item=>item.id===row.subject?.id)
+          return saved ? {key:crypto.randomUUID(),subject:saved} : row
+        })
+        return [...merged,...items.filter(item=>!keep.some(row=>row.subject?.id===item.id)).map(subject=>({key:subject.id,subject}))]
+      })
+      setError('')
+    }}/>}
+    <form className="content-stack planning-assistant" onChange={()=>setDraftEdited(true)} hidden={step!==0 && step!==3} onSubmit={async e => {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
     const topics=(key:string)=>String(data.get(key+'topics')||'').split(/\n/).map(v=>v.trim()).filter(Boolean)
@@ -120,7 +133,8 @@ export function PlanningSetupPage() {
       <button className="btn primary" type="submit">Continue</button></div>
     </div>
     {step===3 && <section className="tile content-stack">
-      <h2>{profile?.career?.role||profile?.career?.goal||profile?.career?.primary}</h2>
+      <h2>{profile?.career?.role?.split(' | ')[0] || profile?.career?.goal || profile?.career?.primary}</h2>
+      {profile?.career?.role && <p>{[profile.career.primary,profile.career.role.split(' | ')[1]].filter(Boolean).join(' / ')}</p>}
       <div className="path-stats"><div><strong>{effort(review.reduce((n,r)=>n+r.minutes,0))}</strong><small>Study time needed</small></div><div><strong>{effort(capacity)}</strong><small>Available each week</small></div></div>
       {review.map((r,i)=><div className="section-line" key={i}><strong>{r.name}</strong><small>{effort(r.minutes)} · Due {r.deadline}</small></div>)}
       <p>When enabled, Gemini or Groq processes selected planning information.</p>
@@ -130,7 +144,7 @@ export function PlanningSetupPage() {
     {error && <p role="alert">{error}</p>}
     </form>
     {step===1 && <section className="tile content-stack">
-      <button className="text-link" onClick={()=>manage(true)}>My skills · {profile?.skills?.items.length||0}</button>
+      <button className="text-link" onClick={()=>manage(true)}>My current skills · {profile?.skills?.items.length||0}</button>
       <CareerEditor initial={profile?.career||null} back={()=>go(0)} next={()=>go(2)}/>
       {skills && <Dialog title="My skills" onClose={()=>manage(false)}><SkillsEditor initial={profile?.skills||null} next={()=>manage(false)}/></Dialog>}
     </section>}

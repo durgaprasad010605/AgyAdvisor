@@ -465,6 +465,22 @@ def test_rolling_plan_does_not_repeat_a_topic_already_scheduled():
         assert body["proposal"] is None
 
 
+@pytest.mark.parametrize("client_tool,database", [("React", "MySQL"), ("Angular", "PostgreSQL"), ("Vue", "MongoDB")])
+def test_java_web_role_keeps_selected_tools(client_tool, database):
+    request = request_data(endDate=NEXT)
+    request["context"]["student"]["career"] = {
+        "primary": "Web Development", "interests": ["Web Development", "Software Development"],
+        "role": f"Java Full Stack Developer | {client_tool}, {database}, Spring Boot"}
+    with open_client() as client:
+        body = post(client, "/roadmaps/generate", request).json()
+        assert body["verification"]["valid"], body
+        milestones = body["proposal"]["milestones"]
+        skills = {skill for row in milestones for skill in row["skills"]}
+        assert {"Java", "Spring Boot", client_tool, database} <= skills
+        assert skills & {"React", "Angular", "Vue"} == {client_tool}
+        assert len(milestones[-1]["prerequisites"]) == 2
+
+
 def test_journey_combines_curated_career_and_distinct_subject_days_without_provider():
     request = request_data(endDate=NEXT, strictWindows=True)
     context = request["context"]
@@ -651,3 +667,47 @@ def test_solver_unknown_retries_only_local_allocation(monkeypatch):
         assert result["verification"]["valid"] and result["proposal"]["changes"]
         assert result["execution"]["llmCalls"] == 0
         assert calls == [True, False]
+
+
+def test_evening_window_is_capacity_and_extension_is_advisory():
+    request = request_data()
+    context = request["context"]
+    availability = context["student"]["availability"]
+    availability.update(days={"MONDAY": 180}, windows={"MONDAY": [{"start": 1080, "end": 1260}]})
+    context["tasks"][0]["time"] = "22:00"
+    with open_client(ScriptedProvider()) as client:
+        for limit in (180, 30):
+            availability["days"]["MONDAY"] = limit
+            body = post(client, "/study-plans/generate", request).json()
+            sessions = [c["session"] for c in body["proposal"]["changes"]]
+            assert sum(s["plannedMinutes"] for s in sessions) == min(limit, 45)
+            assert all("18:00" <= s["startsAt"][11:16] < s["endsAt"][11:16] <= "21:00" for s in sessions)
+            assert any("raise the daily limit by 15 min" in w for w in body["warnings"]) == (limit == 30)
+
+
+def test_replan_moves_career_off_exam_day():
+    request = request_data(endDate=NEXT, eventIds=["i1"])
+    context = request["context"]
+    context["sessions"] = [existing_session("practice", category="Career")]
+    context["events"] = [dict(id="exam", title="Exam", date=DAY, category="Exam", start=720, end=780)]
+    context["openIssues"] = [event(kind="AVAILABILITY_CHANGED")]
+    with open_client(ScriptedProvider()) as client:
+        body = post(client, "/replans/generate", request).json()
+        assert body["verification"]["valid"], body
+        move = next(c for c in body["proposal"]["changes"] if c["operation"] == "MOVE")
+        assert move["session"]["date"] == NEXT and "exam" in move["explanation"]
+
+
+def test_exam_prep_moves_into_changed_window_before_exam():
+    request = request_data(endDate=NEXT, eventIds=["i1"])
+    context = request["context"]
+    context["tasks"] = []
+    context["subjects"][0]["requirement"] = {"days": 1, "minutes": 30, "target": NEXT}
+    context["sessions"] = [existing_session("prep", subjectId="7", start=720, end=750)]
+    context["events"] = [dict(id="exam", title="Exam", date=NEXT, category="Exam", subjectId="7")]
+    context["openIssues"] = [event(kind="AVAILABILITY_CHANGED")]
+    with open_client(ScriptedProvider()) as client:
+        body = post(client, "/replans/generate", request).json()
+        assert body["verification"]["valid"], body
+        move = next(c for c in body["proposal"]["changes"] if c["operation"] == "MOVE")
+        assert move["session"]["date"] == DAY

@@ -27,7 +27,8 @@ export function SubjectsPage() {
   const today = todayKey(profile?.settings.timezone ?? 'Asia/Kolkata')
   async function save(subject: Subject) {
     const saved = await saveRecord('subjects', subject)
-    setParams({subject:saved.id})
+    setQuery('')
+    setParams(editing === 'new' ? {} : {subject:saved.id})
     edit('')
     notify('Subject saved')
   }
@@ -77,7 +78,7 @@ export function SubjectsPage() {
           const count=topics.filter(t=>t.confirmed).length
           return <Link className="course-line" key={subject.id} to={'/subjects?subject='+subject.id}>
             <span className="book-spine" style={{backgroundColor:subject.color||['#344ace','#7557b9','#ad4931','#315987'][index%4]}}><BookOpen size={22}/></span>
-            <span><strong>{subject.title}</strong><small>{[subject.code,subject.units.length+(subject.units.length===1?' unit':' units'),subject.priority+' priority'].filter(Boolean).join(' · ')}</small></span>
+            <span><strong>{subject.title}</strong><small>{[subject.code,subject.semester && 'Semester '+subject.semester,subject.units.length+(subject.units.length===1?' unit':' units'),subject.priority+' priority'].filter(Boolean).join(' · ')}</small></span>
             <span>{topics.length?<><small>{count} of {topics.length} topics done</small><progress className="progress-bar" max={topics.length} value={count} aria-label="Topics complete"/></>:<small>Add syllabus topics</small>}</span>
             <small>{exam?'Exam · '+shortDate(exam.date):next?'Next · '+shortDate(next.date):r?'Due '+shortDate(r.target):'No dates yet'}{r && <span>{days} of {r.days} study days</span>}</small>
             <ChevronRight size={17}/>
@@ -95,7 +96,10 @@ export function SubjectsPage() {
         <div><Link className="text-link" to="/subjects">← All subjects</Link><h1>{active.title}</h1>
           <p>{[active.code,active.semester && 'Semester '+active.semester,active.type,active.faculty,active.priority+' priority'].filter(Boolean).join(' · ')}</p>
         </div>
-        <button className="btn secondary" onClick={()=>edit('edit')}>Edit subject</button>
+        <div className="page-actions">
+          <button className="btn secondary" onClick={()=>edit('edit')}>Edit subject</button>
+          <button className="btn primary" onClick={()=>edit('new')}>Add subject</button>
+        </div>
       </header>
       <div className="strip" aria-label="Subject sections" role="group">
         {['Syllabus','Tasks','Exams','Sessions'].map(name=>
@@ -130,7 +134,7 @@ export function SubjectsPage() {
       return save({ id: source?.id ?? crypto.randomUUID(), units: source?.units ?? [], updatedAt: source?.updatedAt, title, code: String(data.get('code')).trim(), semester: String(data.get('semester')), priority: data.get('priority') as Subject['priority'],
         requirement: readStudyRequirement(data), type: String(data.get('type')), faculty: String(data.get('faculty')).trim(), description: String(data.get('description')).trim(), color: String(data.get('color')).trim() })
     }}><Field label="Subject name"><input name="title" defaultValue={source?.title} required maxLength={120} /></Field>
-      <details className="form-extras"><summary>Course details</summary><div className="form-grid"><Field label="Subject code"><input name="code" defaultValue={source?.code} maxLength={24} /></Field><Field label="Semester"><input type="number" name="semester" min={1} max={30} defaultValue={source?.semester} /></Field></div></details>
+      <details className="form-extras"><summary>Course details</summary><div className="form-grid"><Field label="Subject code"><input name="code" defaultValue={source?.code} maxLength={24} /></Field><Field label="Semester"><input type="number" name="semester" min={1} max={30} defaultValue={source ? source.semester : profile?.academic?.semester} /></Field></div></details>
       <Field label="Priority"><select name="priority" defaultValue={source?.priority ?? 'Normal'}>{priorities.map(item => <option key={item}>{item}</option>)}</select></Field>
       <details className="form-extras" open={!!source?.requirement}><summary>Study goal</summary><StudyRequirementFields key={source?.id} value={source?.requirement} /></details>
       <details className="form-extras"><summary>Teacher, notes &amp; color</summary>

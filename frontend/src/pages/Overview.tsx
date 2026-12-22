@@ -159,7 +159,7 @@ export function Overview(){
           <div><strong>{effort(actual)}</strong> studied <span>{total?percent+'% complete':'No plan yet'}</span></div>
           <progress value={percent} max={100} aria-label="Planned minutes completed this week"/>
           <small>{effort(total)} planned</small>
-          <Link className="career-row" to="/career"><Compass size={18}/><span>{current?.title||goal||'Choose your career goal'}</span><ChevronRight size={15}/></Link>
+          <Link className="career-row" to="/career"><Compass size={18}/><span>{current?.title||goal?.split(' | ')[0]||'Choose your career goal'}</span><ChevronRight size={15}/></Link>
         </section>
       </div>
     </div>

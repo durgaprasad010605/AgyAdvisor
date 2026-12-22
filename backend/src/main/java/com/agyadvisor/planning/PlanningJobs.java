@@ -232,7 +232,7 @@ class PlanningJobs {
                         """,Integer.class)>0) {
                     db.update("""
                         UPDATE plan_proposals p JOIN planning_requests r ON r.id=p.request_id AND r.user_id=p.user_id
-                        SET p.status='SUPERSEDED',p.decided_at=UTC_TIMESTAMP(6)
+                        SET p.status='SUPERSEDED',p.decided_at=NULL
                         WHERE r.user_id=? AND r.kind='REPLAN' AND p.status='PENDING'
                           AND JSON_UNQUOTE(JSON_EXTRACT(p.recommendations,'$.proposal.contextRevision'))<>?
                         """,user,context.revision());
@@ -262,7 +262,10 @@ class PlanningJobs {
                         """,user,id,proposal.path("explanation").asText(),result.toString(),result.path("verification").path("warnings").toString());
                 }
             });
-        } catch(Exception e) { fail(user,id,e instanceof ResponseStatusException failure ? failure.getReason() : "Planning failed. Retry the request."); }
+        } catch(Exception e) {
+            org.slf4j.LoggerFactory.getLogger(PlanningJobs.class).warn("Planning job {} failed ({})", id, e.getClass().getSimpleName());
+            fail(user,id,e instanceof ResponseStatusException failure ? failure.getReason() : "Planning failed. Retry the request.");
+        }
     }
 
     private long count(long user,String condition) {

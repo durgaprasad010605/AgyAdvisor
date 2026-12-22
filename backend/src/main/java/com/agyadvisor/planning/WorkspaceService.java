@@ -96,16 +96,13 @@ class WorkspaceService {
         for(var input:inputs) {
             var data=input.subject();
             require(data.requirement()!=null,"Enter study requirements for each subject");
-            require(titles.add(data.title().strip().toLowerCase(Locale.ROOT)),"A subject was entered twice");
+            require(titles.add(data.title().strip().toLowerCase(Locale.ROOT)+"|"+data.semester()),"A subject was entered twice");
             var subjectId=existingId(data.id());
-            if(subjectId==null && context.subjects().stream().anyMatch(s->s.title().equalsIgnoreCase(data.title().strip())))
+            if(subjectId==null && context.subjects().stream().anyMatch(s->s.title().equalsIgnoreCase(data.title().strip()) && Objects.equals(s.semester(),data.semester())))
                 throw new ResponseStatusException(CONFLICT,"This subject already exists. Reload the setup to edit it.");
-            if(!blank(data.code()) && context.subjects().stream().anyMatch(s->!Objects.equals(s.id(),data.id())
-                    && data.code().strip().equalsIgnoreCase(s.code())))
-                throw new ResponseStatusException(CONFLICT,"This subject code already exists. Review the syllabus update.");
             var saved=saveSubject(user,subjectId,data,false);
             if(input.exam()!=null) {
-                var subject=saved.subjects().stream().filter(s->s.title().equals(data.title().strip())).findFirst().orElseThrow();
+                var subject=saved.subjects().stream().filter(s->s.title().equals(data.title().strip()) && (subjectId!=null ? s.id().equals(subjectId.toString()) : blank(data.semester()) || data.semester().equals(s.semester()))).findFirst().orElseThrow();
                 if(saved.events().stream().noneMatch(e->e.category().equals("Exam") && e.date().equals(input.exam()) && subject.id().equals(e.subjectId())))
                     saveEvent(user,null,new Event(null,subject.title()+" exam",input.exam(),null,null,false,"Exam",subject.id(),""),false);
             }
